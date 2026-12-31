@@ -84,23 +84,9 @@ Optional `--attach` includes the entire source in the preview or prompt. It acce
 
 ## Optional Codex skill
 
-[CompactEcho for multiple JSON tickets](skills/compactecho-multiple-json-tickets-only/SKILL.md) lets Codex decide whether to combine **two or more named JSON work orders** in the current session. It reuses the work already in context. There is no extra `codex exec` call. The CLI percentages above measure a different workflow.
+**Experimental. Keep disabled for everyday work.** The [on-demand candidate](bench/ondemand.md) added zero first-request input tokens across five non-matches. In six matching coding pairs, total tokens fell 37.58% but estimated credits fell only 6.16%. Two pairs cost more. Across all eleven pairs estimated credits fell 2.49%. The release check remains on hold.
 
-**Measured scope.** In six two-ticket comparisons, the skill used 22.82% fewer tokens and 4.81% fewer estimated credits in total. Adding a single-ticket control and a short question changed the result to 13.53% fewer tokens and 1.39% more estimated credits. We recommend project-only use.
-
-Use a dedicated project for ticket processing. Copy the skill folder from this checkout into that project's `.agents/skills/` directory. The example assumes you start at the CompactEcho repository root. Replace the destination with a trusted project path. Skip installation if the destination already exists.
-
-```sh
-project="/path/to/your/project"
-skill="compactecho-multiple-json-tickets-only"
-test -d "$project" && mkdir -p "$project/.agents/skills" &&
-  test ! -e "$project/.agents/skills/$skill" &&
-  cp -R "skills/$skill" "$project/.agents/skills/"
-```
-
-Start a new Codex session in that project. Give it two [job files](bench/projects/example/) adapted to your own target and check. Ask “Implement both changes in tickets/1.json and tickets/2.json. Edit only the specified file and run the requested tests.” Codex can select the skill without a mention. It should combine only compatible work, preserve separate checks and wait at review gates. Review the diff yourself.
-
-Keep ordinary requests, one-ticket edits and review-only work on the normal path. [Skill discovery](https://developers.openai.com/codex/skills/) can add context even when the body stays unread. To disable it, move just that skill directory outside the discovery path and open a fresh session. See the [paired skill measurements and limitations](bench/skill.md).
+This branch keeps the [earlier catalog skill](bench/skill.md) for comparison. Its directory entry added 65 input tokens in a short-question test. The candidate instead keeps the body outside skill discovery and reads it through a project-local hook only after matching two eligible tickets. Neither is enabled by cloning this repository.
 
 ## Claude Code transcript viewer
 

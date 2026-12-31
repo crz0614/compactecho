@@ -1,0 +1,8 @@
+{
+  "target": "boltons/deprutils.py",
+  "tickets": [
+    "Warn only on the first successful read of each deprecated module member, even with the warnings filter set to always. Re-registering a member should allow one new warning with the updated message.",
+    "Add undeprecate_module_member(mod_name, name) to cancel a member's deprecation without changing its value or other members' warnings. Return True for a removed registration and False when none exists."
+  ],
+  "check": "python3 -B -m pytest -q -p no:cacheprovider -s --doctest-modules boltons/deprutils.py tests/test_typeutils.py"
+}

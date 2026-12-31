@@ -84,23 +84,9 @@ node "$CE_WORK" --run first.json second.json
 
 ## 可选的 Codex Skill
 
-[多工单 Skill](skills/compactecho-multiple-json-tickets-only/SKILL.md) 让 Codex 在当前会话里判断能否合并**两份或更多指定的 JSON 开发工单**。它会复用已读内容，不会再启动一个 Codex。上方命令行工具的节省比例与 Skill 分开测量。
+**实验版，暂不建议日常安装。** [按需加载实测](bench/ondemand.md#中文结果)中，5 组未命中的请求首轮输入均多出 0 个 Token。6 组匹配的编码任务合计少用 37.58% 的 Token，估算额度下降 6.16%，其中 2 组更贵。把这 11 组放在一起，估算额度下降 2.49%。未达到合并标准。
 
-六组双工单实测合计少用 22.82% 的 Token，估算额度少用 4.81%。加上单工单和简短问答后，Token 合计少用 13.53%，估算额度却多用 1.39%。建议只在专门处理工单的项目中启用。
-
-在 CompactEcho 仓库根目录打开终端，把第一行改成你信任的目标项目路径，再执行下面的命令。已有同名目录时不会覆盖。
-
-```sh
-project="/path/to/your/project"
-skill="compactecho-multiple-json-tickets-only"
-test -d "$project" && mkdir -p "$project/.agents/skills" &&
-  test ! -e "$project/.agents/skills/$skill" &&
-  cp -R "skills/$skill" "$project/.agents/skills/"
-```
-
-在目标项目新开 Codex 会话，参考[示例工单](bench/projects/example/)准备两份 JSON，替换成自己的目标文件、需求和检查命令。直接说「请完成 tickets/1.json 和 tickets/2.json 两份开发工单。只修改指定的目标文件，按要求测试，简短报告。」无需点名 Skill。Codex 会判断是否适合合并，分别保留不同的检查和审批步骤。完成后请检查实际改动。
-
-普通聊天、单项修改、只审阅不改代码的请求沿用原有方式即可。[技能发现机制](https://developers.openai.com/codex/skills/)在没读正文时也会增加少量上下文。停用时把该技能文件夹移到扫描路径之外，再新开会话。[查看 Skill 独立实测和限制](bench/skill.md)
+此分支保留了[早期目录版](bench/skill.md)供比较。早期版在短问答里额外占用 65 个输入 Token。新版将技能正文放在扫描目录之外，由项目内的本地钩子判断两份工单是否匹配，再决定是否加载。克隆仓库不会自动启用任何一版。
 
 ## Claude Code 会话分析
 

@@ -1,6 +1,6 @@
 # Project skill evaluation
 
-[English setup](../README.md#optional-codex-skill) · [中文安装说明](../README.zh-CN.md#可选的-codex-skill) · [Skill](../skills/compactecho-multiple-json-tickets-only/SKILL.md) · [Recorded counters](results/skill.jsonl)
+[English status](../README.md#optional-codex-skill) · [中文说明](../README.zh-CN.md#可选的-codex-skill) · [Skill](../skills/compactecho-multiple-json-tickets-only/SKILL.md) · [Recorded counters](results/skill.jsonl)
 
 ## What changed
 

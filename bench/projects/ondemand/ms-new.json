@@ -1,0 +1,8 @@
+{
+  "target": "index.js",
+  "tickets": [
+    "In index.js support microseconds when parsing duration strings. Accept only the following new aliases for this unit: us, µs (U+00B5 followed by s), microsecond and microseconds, case-insensitively with the existing number, spacing and length rules. Return fractional milliseconds without rounding. Preserve all existing units and formatting.",
+    "In index.js add an opt-in weeks: true formatting option for numeric durations. For absolute values of at least seven days use weeks before days, with the usual rounding, w suffix in short mode and week or weeks in long mode using existing pluralization rules. Preserve default output, smaller units and string parsing."
+  ],
+  "check": "node node_modules/mocha/bin/mocha.js tests.js --reporter dot"
+}

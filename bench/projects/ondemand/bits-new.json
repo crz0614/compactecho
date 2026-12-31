@@ -1,0 +1,8 @@
+{
+  "target": "boltons/queueutils.py",
+  "tickets": [
+    "Support Python membership tests on both HeapPriorityQueue and SortedPriorityQueue. A hashable task should count as present exactly while it is active, including after priority changes. Do not consume tasks or change their order.",
+    "Add discard(task) to both priority queues. Silently remove an active task or do nothing for an absent hashable task. Return None either way, preserve remove's existing KeyError on a miss, and allow a discarded task to be added again."
+  ],
+  "check": "python3 -B -m pytest -q -p no:cacheprovider -s --doctest-modules tests/test_queueutils.py boltons/queueutils.py"
+}

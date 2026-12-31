@@ -1,0 +1,8 @@
+{
+  "target": "plugins/compact-tests/report.mjs",
+  "tickets": [
+    "In plugins/compact-tests/report.mjs let parseReport accept Windows CRLF line endings in pytest and Vitest reports. Normalize CRLF to LF before parsing so the result matches the LF version, including for mixed endings. Keep rejecting stray carriage returns. Enforce the existing UTF-8 byte cap on the original input.",
+    "In plugins/compact-tests/report.mjs let parseReport accept a UTF-8 byte order mark at the start of a report. Strip only the leading U+FEFF, so the result matches the same report without that prefix. Preserve embedded U+FEFF characters and enforce the existing byte cap before stripping."
+  ],
+  "check": "node node_modules/vitest/vitest.mjs run tests/compactTests.test.ts"
+}
