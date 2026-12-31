@@ -1,0 +1,8 @@
+{
+  "target": "index.js",
+  "tickets": [
+    "In index.js extend duration parsing to accept one explicit leading plus sign wherever a minus sign currently works. Keep unsigned and negative inputs and reject malformed signs or whitespace between the sign and number.",
+    "In index.js ignore leading and trailing whitespace around string durations. Apply the existing 100-character limit to the original input before trimming. Keep the current internal spacing rules, return undefined for whitespace-only strings, and preserve the empty-string error."
+  ],
+  "check": "node node_modules/mocha/bin/mocha.js tests.js --reporter dot"
+}

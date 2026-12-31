@@ -1,0 +1,8 @@
+{
+  "target": "boltons/mathutils.py",
+  "tickets": [
+    "Make integer indexing of Bits behave like a Python sequence, including negative indexes, IndexError on either side of the valid range, and an empty sequence. Keep boolean results and existing slicing behavior.",
+    "Enforce the explicit Bits width in the constructor and from_int. Reject negative widths and every unsigned value that cannot fit in the given width with ValueError, including the first value just past its capacity. Zero is valid at width zero. Preserve automatic width."
+  ],
+  "check": "python3 -B -m pytest -q -p no:cacheprovider --doctest-modules tests/test_mathutils.py boltons/mathutils.py"
+}

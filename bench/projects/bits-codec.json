@@ -1,0 +1,8 @@
+{
+  "target": "boltons/mathutils.py",
+  "tickets": [
+    "Fix output conversions for zero-length Bits. Its binary, hex, list and bytes forms should each be empty in their respective types, including when produced by an empty slice. Preserve the existing padding and formatting of nonempty values, even single zero bits.",
+    "Make Bits.from_hex accept an empty string or empty bytes, with or without a lowercase 0x prefix, and Bits.from_bytes accept empty bytes. Each should produce a zero-length Bits with integer value zero. Keep invalid hex digits invalid and preserve the width of nonempty data."
+  ],
+  "check": "python3 -B -m pytest -q -p no:cacheprovider --doctest-modules tests/test_mathutils.py boltons/mathutils.py"
+}

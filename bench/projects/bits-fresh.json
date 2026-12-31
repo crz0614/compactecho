@@ -1,0 +1,8 @@
+{
+  "target": "boltons/strutils.py",
+  "tickets": [
+    "Fix bytes2human so each exact power of 1024 advances to the corresponding larger unit for either sign, including Y. Values above that last threshold must stay in Y. Keep the existing precision option and units below each threshold.",
+    "Fix unwrap_text so blank or whitespace-only lines separate paragraphs without creating empty paragraphs, including at the start and end. Preserve whitespace trimming, single-space joining of lines within a paragraph, custom separators, and list output with ending=None."
+  ],
+  "check": "python3 -B -m pytest -q -p no:cacheprovider -s --doctest-modules tests/test_strutils.py boltons/strutils.py"
+}

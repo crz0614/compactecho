@@ -1,0 +1,8 @@
+{
+  "target": "plugins/compact-tests/answer.mjs",
+  "tickets": [
+    "In plugins/compact-tests/answer.mjs extend the answer API with the field 'path' for pytest. Emit the original source path from each matching row, including directories, keeping duplicates. Keep the existing selector rules, newline formatting and unsupported-field behavior.",
+    "In plugins/compact-tests/answer.mjs extend the answer API with the field 'ordinal' for pytest. Return the 1-based position of each matching test in the full printed test sequence, excluding non-test lines. Preserve existing query validation, ordering, newline and no-match behavior."
+  ],
+  "check": "node node_modules/vitest/vitest.mjs run tests/compactAnswer.test.ts"
+}

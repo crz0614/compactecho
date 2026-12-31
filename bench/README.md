@@ -2,6 +2,10 @@
 
 **For an existing report, search the file locally.** The [offline lookup](../plugins/compact-tests/README.md) runs without a model or another test execution. If you start a Codex session to ask the question, that session still uses your allowance.
 
+## Version 0.5
+
+See [same-file coding batches](projects/README.md) for the seven comparisons, including the manual baseline. Recalculate locally with `python3 bench/work_report.py`.
+
 ## Version 0.4
 
 Use **local lookup** for individual names. Use **`--totals`** only when an agent needs counts from an already verbose, long pytest run. Keep the ordinary command for edits. The standalone wrapper has no global installation step and an unmarked command passes output through.

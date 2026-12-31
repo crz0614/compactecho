@@ -1,0 +1,7 @@
+{
+  "target": "plugins/compact-tests/compact-tests.mjs",
+  "tickets": [
+    "In plugins/compact-tests/compact-tests.mjs make needsDetails bypass folding for pytest's --deselect option, including its separate-value and equals forms. Support Python -m pytest and direct invocations. Do not match longer option names by prefix."
+  ],
+  "check": "node node_modules/vitest/vitest.mjs run tests/compactTests.test.ts"
+}

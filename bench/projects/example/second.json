@@ -1,0 +1,7 @@
+{
+  "target": "plugins/compact-tests/compact-tests.mjs",
+  "tickets": [
+    "In plugins/compact-tests/compact-tests.mjs make needsDetails bypass folding for Vitest --changed and --shard options, including equals forms and package-script forwarding. Keep matching at argument boundaries and retain existing selectors."
+  ],
+  "check": "node node_modules/vitest/vitest.mjs run tests/compactTests.test.ts"
+}

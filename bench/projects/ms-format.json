@@ -1,0 +1,8 @@
+{
+  "target": "index.js",
+  "tickets": [
+    "In index.js add the boolean formatting option signed. When signed is true, prefix strictly positive numeric durations with a plus sign in short and long output. Leave zero, negative values, string parsing and default behavior unchanged.",
+    "In index.js add the boolean formatting option space. When space is true, separate the number and unit with one space in short numeric output, including milliseconds. Preserve signs, existing rounding, long output, string parsing and defaults."
+  ],
+  "check": "node node_modules/mocha/bin/mocha.js tests.js --reporter dot"
+}

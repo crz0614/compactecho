@@ -6,6 +6,31 @@ Inspect which file reads come back after Claude Code compacts its context. Follo
 
 The built-in example is entirely synthetic. Across two compactions, **52,200 of 65,799 recovery bytes repeated (79.3%)**. The agent read `src/auth/session.ts` on Call +1 both times. A change to `src/api/routes.ts` kept that read out of the echo total.
 
+## Combine two pending edits in one Codex session
+
+Use this when two compatible tickets would otherwise start two **separate** Codex runs against the same file. If you already put both requests into one message, keep doing that. Six paired batches on three real projects used **42.42% less estimated credit than two separate runs** and **3.46% more than a plain combined request**. The latter won three of six comparisons. The [experiment](bench/projects/README.md) includes unsuccessful approaches and limitations.
+
+From the trusted project's root, give the tool one or more trusted JSON files. It checks that every target and test command match, keeps ticket order and rejects duplicates. Review the proposed work before running it. This example previews two independent jobs locally with Node alone.
+
+```sh
+node bin/compactecho-work.mjs bench/projects/example/first.json bench/projects/example/second.json
+```
+
+Each file has the following shape.
+
+```json
+{
+  "target": "src/cart.js",
+  "tickets": ["Preserve zero-priced items in the totals."],
+  "check": "npm test"
+}
+```
+
+- After reviewing the preview, use `node /path/to/compactecho/bin/compactecho-work.mjs --run first.json second.json` from the checkout to edit. The tool sends a single brief to `codex exec --json -`, using your CLI settings and model allowance. It installs no hooks. Use a clean working copy. The agent can run commands and change files.
+- Use 1–8 requirements, one non-hidden relative file, and one exact verification command. One requirement uses the ordinary unbatched prompt. Supply a JSON job on stdin with `-`. Incompatible jobs stop before calling Codex. Check for conflicts yourself and run separately if intermediate checks are required.
+- The CLI looks for a completed turn and a successful exact check. A reported later file change or changed target metadata invalidates verification. Command variations can cause a conservative failure. A successful exit does not enforce file scope or guarantee correct behavior. Inspect the diff and test your requirements. A failed check leaves changes for inspection.
+- Optional `--attach` includes the entire target in the preview or prompt, up to 8 KiB for UTF-8 JS, MJS, TS, TSX or Python. Never use it for sensitive files. It rejects symlinks and stale snapshots at handoff. Normal Codex reads remain possible in either mode.
+
 ## Offline test lookup
 
 Open `dist-cli/lookup.html` from a local build or the **CompactEcho-lookup** artifact on a successful CI run. The file works independently. Drop a complete, all-passing pytest or Vitest verbose report (plain UTF-8, no color, up to 2 MiB). Search a literal, case-sensitive part of a name or parameter, or type `#50` for the 50th printed result. Click a result to reveal the original line. For conventional pytest IDs, the function and parameter appear as separate selectable fields. The built-in sample is synthetic. File contents stay in the current tab. Nothing is uploaded and no model or test runner is invoked.
@@ -26,7 +51,7 @@ For an existing **verbose pytest count task**, use this command inside the test 
 node plugins/compact-tests/run.mjs --totals -- pytest -v --color=no
 ```
 
-Only large, clean numeric ranges qualify. In six synthetic count-only pairs, the full Codex CLI estimate fell 55.4% in aggregate. **Editing code and checking it did not consistently save usage.** Keep your usual command for that workflow. If quiet output already works, keep using it. The [measurements](bench/README.md) include control drift, unsuccessful trials and scope limits.
+Only large, clean numeric ranges qualify. In six synthetic count-only pairs, the full Codex CLI estimate fell 55.4% in aggregate. **This test formatter did not consistently reduce usage during edits.** Keep your usual test command for that workflow. If quiet output already works, keep using it. The [measurements](bench/README.md) include control drift, unsuccessful trials and scope limits.
 
 **Migration from 0.3** — an unmarked standalone invocation now passes output through. Use `--compact` to request the broader formatter for pytest or Vitest. See [Compact Tests](plugins/compact-tests/README.md) for all modes, backups and exit codes.
 

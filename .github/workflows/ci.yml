@@ -26,7 +26,7 @@ jobs:
           python3 bench/smoke.py | tee -a "$GITHUB_STEP_SUMMARY"
           python3 bench/lookups.py
           python3 bench/test_fixture.py
-      - run: python3 -m unittest bench.test_gate
+      - run: python3 -m unittest bench.test_gate bench.test_work
       - name: Verify recorded usage offline
         shell: bash
         run: |
@@ -34,6 +34,7 @@ jobs:
           echo 'Recomputed from the saved sample. No model was called by Actions.' >> "$GITHUB_STEP_SUMMARY"
           echo >> "$GITHUB_STEP_SUMMARY"
           python3 bench/report.py | tee results.txt
+          python3 bench/work_report.py | tee -a results.txt
           sed 's/^/    /' results.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Share the standalone offline viewer
         uses: actions/upload-artifact@v4
