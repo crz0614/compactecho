@@ -1,0 +1,19 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          { "type": "command", "command": "node \"$CLAUDE_PLUGIN_ROOT/compact-tests.mjs\"", "timeout": 4 }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"$CLAUDE_PLUGIN_ROOT/compact-tests.mjs\"", "timeout": 4 }
+        ]
+      }
+    ]
+  }
+}

@@ -5,3 +5,5 @@ screenshots
 *.html
 !index.html
 .DS_Store
+
+__pycache__/

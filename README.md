@@ -6,6 +6,17 @@ Inspect which file reads come back after Claude Code compacts its context. Follo
 
 The built-in example is entirely synthetic. Across two compactions, **52,200 of 65,799 recovery bytes repeated (79.3%)**. The agent read `src/auth/session.ts` on Call +1 both times. A change to `src/api/routes.ts` kept that read out of the echo total.
 
+## Reduce repetitive test output
+
+Run verbose tests through [Compact Tests](plugins/compact-tests/README.md) when an agent only needs the outcome. It keeps diagnostics and the original summary, then shows where to find the full private log. This optional command works without a global install or changes to your Codex settings.
+
+```sh
+node plugins/compact-tests/run.mjs -- pytest -v --color=no
+node plugins/compact-tests/run.mjs -- npm test -- --reporter=verbose --color=false
+```
+
+The [paired Codex measurements](bench/README.md) cover successful tests, follow-up reads, errors and a no-op control. Benefits depended on the task. Use the original command when investigating individual tests. The earlier 79.3% demo above measures repeated file bytes only.
+
 ## Run locally
 
 Use Node 20.19+ on the Node 20 line, or Node 22.12+.

@@ -15,3 +15,20 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: node dist-cli/compactecho.js --demo --json > /dev/null
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install pytest==8.4.2
+      - name: Exercise the wrapper with real pytest output
+        shell: bash
+        run: |
+          echo '## Live pytest checks on this runner' >> "$GITHUB_STEP_SUMMARY"
+          python3 bench/smoke.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify recorded usage offline
+        shell: bash
+        run: |
+          echo '## Recorded Codex comparisons' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Recomputed from the saved sample. No model was called by Actions.' >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          python3 bench/report.py | tee results.txt
+          sed 's/^/    /' results.txt >> "$GITHUB_STEP_SUMMARY"

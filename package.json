@@ -1,10 +1,11 @@
 {
   "name": "compactecho",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "bin": {
-    "compactecho": "./dist-cli/compactecho.js"
+    "compactecho": "./dist-cli/compactecho.js",
+    "compactecho-test": "plugins/compact-tests/run.mjs"
   },
   "scripts": {
     "dev": "vite",
