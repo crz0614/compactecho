@@ -1,6 +1,6 @@
 # CompactEcho
 
-**English** · [简体中文（含 Token 对照表与使用指南）](README.zh-CN.md) · [Quick start](#quick-start) · [Claude Code demo](https://crz0614.github.io/compactecho/)
+**English** · [简体中文（含 Token 对照表与使用指南）](README.zh-CN.md) · [Quick start](#quick-start) · [Skill guide](#optional-codex-skill) · [Claude Code demo](https://crz0614.github.io/compactecho/)
 
 CompactEcho includes a command-line tool for batching Codex edits, a local viewer for Claude Code transcripts and an offline test lookup. **The token comparison below covers only `compactecho-work`**, the Node.js command that combines pending edits into one new Codex session. It runs directly from your terminal without installing a Codex Skill or hooks. It leaves existing chats alone.
 
@@ -81,6 +81,26 @@ node "$CE_WORK" --run first.json second.json
 Review the diff and verify both changes. The CLI looks for a completed turn and a successful exact check. A different command spelling, a reported later file change or changed target metadata can invalidate verification. Failed checks leave edits in place. The target path guides the agent. The tool cannot prevent edits elsewhere.
 
 Optional `--attach` includes the entire source in the preview or prompt. It accepts UTF-8 JS, MJS, TS, TSX and Python files up to 8 KiB and checks for stale contents before handoff. Leave it off for sensitive files. Codex can still read project files during a run.
+
+## Optional Codex skill
+
+[CompactEcho for multiple JSON tickets](skills/compactecho-multiple-json-tickets-only/SKILL.md) lets Codex decide whether to combine **two or more named JSON work orders** in the current session. It reuses the work already in context. There is no extra `codex exec` call. The CLI percentages above measure a different workflow.
+
+**Measured scope.** In six two-ticket comparisons, the skill used 22.82% fewer tokens and 4.81% fewer estimated credits in total. Adding a single-ticket control and a short question changed the result to 13.53% fewer tokens and 1.39% more estimated credits. We recommend project-only use.
+
+Use a dedicated project for ticket processing. Copy the skill folder from this checkout into that project's `.agents/skills/` directory. The example assumes you start at the CompactEcho repository root. Replace the destination with a trusted project path. Skip installation if the destination already exists.
+
+```sh
+project="/path/to/your/project"
+skill="compactecho-multiple-json-tickets-only"
+test -d "$project" && mkdir -p "$project/.agents/skills" &&
+  test ! -e "$project/.agents/skills/$skill" &&
+  cp -R "skills/$skill" "$project/.agents/skills/"
+```
+
+Start a new Codex session in that project. Give it two [job files](bench/projects/example/) adapted to your own target and check. Ask “Implement both changes in tickets/1.json and tickets/2.json. Edit only the specified file and run the requested tests.” Codex can select the skill without a mention. It should combine only compatible work, preserve separate checks and wait at review gates. Review the diff yourself.
+
+Keep ordinary requests, one-ticket edits and review-only work on the normal path. [Skill discovery](https://developers.openai.com/codex/skills/) can add context even when the body stays unread. To disable it, move just that skill directory outside the discovery path and open a fresh session. See the [paired skill measurements and limitations](bench/skill.md).
 
 ## Claude Code transcript viewer
 

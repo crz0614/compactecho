@@ -1,0 +1,8 @@
+{
+  "target": "boltons/listutils.py",
+  "tickets": [
+    "Fix BarrelList.sort so a list split across several internal lists sorts globally without raising. Support list.sort's keyword-only key and reverse options for both single and multiple buckets, retain stable ordering, return None and leave the object usable.",
+    "Extend BarrelList.index to accept optional positional start and stop bounds, with Python list.index semantics for negative or out-of-range bounds, exclusive stop, first match, and ValueError on a miss. Results must be absolute indices even across bucket boundaries."
+  ],
+  "check": "python3 -B -m pytest -q -p no:cacheprovider -s --doctest-modules tests/test_listutils.py boltons/listutils.py"
+}

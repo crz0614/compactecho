@@ -1,6 +1,6 @@
 # CompactEcho
 
-[English](README.md) · **简体中文** · [快速上手](#快速上手) · [Claude Code 演示](https://crz0614.github.io/compactecho/)
+[English](README.md) · **简体中文** · [快速上手](#快速上手) · [Skill 用法](#可选的-codex-skill) · [Claude Code 演示](https://crz0614.github.io/compactecho/)
 
 CompactEcho 提供三种工具，分别用于合并 Codex 编码任务、在本地分析 Claude Code 的重复读取、离线查询测试结果。**下表测的是 `compactecho-work`，一个用 Node.js 运行的命令行工具**。它把几份工单合成一次新的 Codex 请求。无需安装 Codex Skill，也不会接管已有对话或安装钩子。
 
@@ -81,6 +81,26 @@ node "$CE_WORK" --run first.json second.json
 执行后请查看代码差异，分别验收两项需求。工具会核对会话是否结束、指定命令是否原样执行成功。命令写法不同、测试后又报告文件变动，或目标文件元数据变化时，工具可能无法确认通过。检查失败不会自动回滚。指定目标文件只是在提示里限制修改范围，工具没有强制隔离其他文件。
 
 可选的 `--attach` 会把整份源码放进预览或请求。它支持不超过 8 KiB 的 UTF-8 编码 JS、MJS、TS、TSX 和 Python 文件，发送前会检查内容是否过期。敏感文件不要附加。关闭附件后，Codex 执行任务时仍可读取项目文件。
+
+## 可选的 Codex Skill
+
+[多工单 Skill](skills/compactecho-multiple-json-tickets-only/SKILL.md) 让 Codex 在当前会话里判断能否合并**两份或更多指定的 JSON 开发工单**。它会复用已读内容，不会再启动一个 Codex。上方命令行工具的节省比例与 Skill 分开测量。
+
+六组双工单实测合计少用 22.82% 的 Token，估算额度少用 4.81%。加上单工单和简短问答后，Token 合计少用 13.53%，估算额度却多用 1.39%。建议只在专门处理工单的项目中启用。
+
+在 CompactEcho 仓库根目录打开终端，把第一行改成你信任的目标项目路径，再执行下面的命令。已有同名目录时不会覆盖。
+
+```sh
+project="/path/to/your/project"
+skill="compactecho-multiple-json-tickets-only"
+test -d "$project" && mkdir -p "$project/.agents/skills" &&
+  test ! -e "$project/.agents/skills/$skill" &&
+  cp -R "skills/$skill" "$project/.agents/skills/"
+```
+
+在目标项目新开 Codex 会话，参考[示例工单](bench/projects/example/)准备两份 JSON，替换成自己的目标文件、需求和检查命令。直接说「请完成 tickets/1.json 和 tickets/2.json 两份开发工单。只修改指定的目标文件，按要求测试，简短报告。」无需点名 Skill。Codex 会判断是否适合合并，分别保留不同的检查和审批步骤。完成后请检查实际改动。
+
+普通聊天、单项修改、只审阅不改代码的请求沿用原有方式即可。[技能发现机制](https://developers.openai.com/codex/skills/)在没读正文时也会增加少量上下文。停用时把该技能文件夹移到扫描路径之外，再新开会话。[查看 Skill 独立实测和限制](bench/skill.md)
 
 ## Claude Code 会话分析
 
