@@ -8,27 +8,27 @@ The built-in example is entirely synthetic. Across two compactions, **52,200 of 
 
 ## Offline test lookup
 
-Open `dist-cli/lookup.html` from a local build or the **CompactEcho-lookup** artifact on a successful CI run. The file works independently. Drop a complete, all-passing pytest or Vitest verbose report (plain UTF-8, no color, up to 2 MiB). Search a literal, case-sensitive part of a name or parameter, or type `#50` for the 50th printed result. Click a result to reveal the original line. The built-in sample is synthetic. File contents stay in the current tab. Nothing is uploaded and no model or test runner is invoked.
+Open `dist-cli/lookup.html` from a local build or the **CompactEcho-lookup** artifact on a successful CI run. The file works independently. Drop a complete, all-passing pytest or Vitest verbose report (plain UTF-8, no color, up to 2 MiB). Search a literal, case-sensitive part of a name or parameter, or type `#50` for the 50th printed result. Click a result to reveal the original line. For conventional pytest IDs, the function and parameter appear as separate selectable fields. The built-in sample is synthetic. File contents stay in the current tab. Nothing is uploaded and no model or test runner is invoked.
 
-## Reduce repetitive test output
+## Choose the smallest useful action
 
-If you already have a verbose test report, search it directly. The command reads one file and prints matching original rows. It requires Node.js and no model subscription.
-
-```sh
-node plugins/compact-tests/run.mjs --find 'sku-049-' --log /path/to/stdout.log
-node plugins/compact-tests/run.mjs --at 50 --log /path/to/stdout.log
-```
-
-Run verbose tests through [Compact Tests](plugins/compact-tests/README.md) when an agent only needs the outcome. It keeps diagnostics and the original summary, then shows where to find the full private log. This optional command works without a global install or changes to your Codex settings.
+For an exact pytest name or parameter, ask the local parser directly. It prints the answer in report order, even for duplicate names. These commands use Node.js without an agent, account or API key.
 
 ```sh
-node plugins/compact-tests/run.mjs -- pytest -v --color=no
-node plugins/compact-tests/run.mjs --at 1 -- pytest -v --color=no
-node plugins/compact-tests/run.mjs --find 'sku-049-' -- pytest -v --color=no
-node plugins/compact-tests/run.mjs -- npm test -- --reporter=verbose --color=false
+node plugins/compact-tests/run.mjs --field function --at 1 --log /path/to/stdout.log
+node plugins/compact-tests/run.mjs --field parameter --find 'sku-049-' --log /path/to/stdout.log
+node plugins/compact-tests/run.mjs --field function --find 'test_order_049_' -- pytest -v --color=no
 ```
 
-The [paired Codex measurements](bench/README.md) cover successful tests, follow-up reads, errors and a no-op control. Benefits depended on the task. Use `--at` for a position or `--find` for a literal substring of a test ID. A miss returns the full output. The wrapper runs locally without a model or API key. The earlier 79.3% demo above measures repeated file bytes only.
+For an existing **verbose pytest count task**, use this command inside the test script that the agent already calls. There is no additional prompt or global hook to install.
+
+```sh
+node plugins/compact-tests/run.mjs --totals -- pytest -v --color=no
+```
+
+Only large, clean numeric ranges qualify. In six synthetic count-only pairs, the full Codex CLI estimate fell 55.4% in aggregate. **Editing code and checking it did not consistently save usage.** Keep your usual command for that workflow. If quiet output already works, keep using it. The [measurements](bench/README.md) include control drift, unsuccessful trials and scope limits.
+
+**Migration from 0.3** — an unmarked standalone invocation now passes output through. Use `--compact` to request the broader formatter for pytest or Vitest. See [Compact Tests](plugins/compact-tests/README.md) for all modes, backups and exit codes.
 
 ## Run locally
 

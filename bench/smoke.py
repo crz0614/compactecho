@@ -53,7 +53,10 @@ def run(folder, flag, fail=False, query=(), mixed=False):
 
 with tempfile.TemporaryDirectory(prefix="compactecho-smoke-") as temp:
     root = Path(temp)
-    output = run(root, "-v")
+    untouched = run(root, "-v")
+    assert untouched.count(" PASSED ") == 100 and "[CompactEcho]" not in untouched
+    assert not list(root.glob("compactecho-run-*"))
+    output = run(root, "-v", query=("--compact",))
     assert "[CompactEcho]" in output and "100 passed" in output, output
     (backup,) = root.glob("compactecho-run-*/stdout.log")
     assert str(backup) in output and backup.stat().st_mode & 0o077 == 0
@@ -62,7 +65,7 @@ with tempfile.TemporaryDirectory(prefix="compactecho-smoke-") as temp:
     assert "100 passed" in raw and len(output) < len(raw)
     assert "test_cart[0] PASSED" in output and "test_cart[99] PASSED" in output
     print(
-        f"- 100 passed. Test output went from {len(raw.encode())} to {len(output.encode())} bytes. The complete private backup is recoverable."
+        f"- 100 passed. Default stayed intact. With --compact the output went from {len(raw.encode())} to {len(output.encode())} bytes. The complete private backup is recoverable."
     )
     quiet = run(root, "--quiet")
     assert "[CompactEcho]" not in quiet and "100 passed" in quiet, quiet

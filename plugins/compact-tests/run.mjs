@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // An opt-in process wrapper for agents that read test output from a terminal.
 import { maxBytes as limit } from './report.mjs'
+import { answer } from './answer.mjs'
 import { spawn } from 'node:child_process'
 import { readFileSync, mkdtempSync, readdirSync, lstatSync, unlinkSync, rmdirSync } from 'node:fs'
 import { constants, tmpdir } from 'node:os'
@@ -31,17 +32,27 @@ function cleanup() {
 
 function compact(raw) {
   if (!process.getuid || !raw.length) return raw
+  const minimum = totals ? 30 * 1024 : 2048
+  if (!field && raw.length <= minimum) return raw
   const log = raw.toString('utf8')
   if (!Buffer.from(log).equals(raw)) return raw
   let dir
   try {
     dir = mkdtempSync(join(tmpdir(), prefix))
     const file = join(dir, 'stdout.log')
-    const text = fold(log, file, query)
-    // Mixed-name indexes could still trigger a second read in CLI trials.
-    // Default to the original unless the compact form fits in a third of it.
+    if (field) {
+      const value = answer(log, query, field)
+      if (value) {
+        saveLog(file, raw)
+        console.error('[CompactEcho] Full test output: ' + file)
+        return value
+      }
+    }
+    // The whole-session benchmark covers large consecutive pytest ranges.
+    // Explicit lookups and --compact keep the general-purpose formatter.
+    const text = field ? undefined : fold(log, file, query, totals)
     const bytes = text ? Buffer.byteLength(text) + 1 : raw.length
-    if (text && raw.length - bytes >= 2048 && (query || 3 * bytes <= raw.length)) {
+    if (text && raw.length - bytes >= minimum && (query || 3 * bytes <= raw.length)) {
       saveLog(file, raw)
       return text + '\n'
     }
@@ -51,10 +62,22 @@ function compact(raw) {
 }
 
 const args = process.argv.slice(2)
-let query
+const totals = args[0] === '--totals'
+const format = totals || args[0] === '--compact'
+if (format) args.shift()
+let field, query
+if (args[0] === '--field') {
+  field = args[1]
+  if (!['function', 'parameter', 'id'].includes(field) ||
+      !['--at', '--find'].includes(args[2]) || format) {
+    console.error('Expected --field function|parameter|id followed by --at N or --find TEXT.')
+    process.exit(2)
+  }
+  args.splice(0, 2)
+}
 if (args[0] === '--at' || args[0] === '--find') {
   const [option, value, separator] = args.splice(0, 3)
-  if (!['--', '--log'].includes(separator) || !value?.trim() || /[\r\n]/.test(value) ||
+  if (format || !['--', '--log'].includes(separator) || !value?.trim() || /[\r\n]/.test(value) ||
       (option === '--at' && !/^[1-9]\d{0,8}$/.test(value))) {
     console.error('Expected --at POSITIVE_INTEGER or --find LITERAL, then -- TEST_COMMAND or --log FILE.')
     process.exit(2)
@@ -68,12 +91,13 @@ if (args[0] === '--at' || args[0] === '--find') {
       const stat = lstatSync(file)
       if (!stat.isFile() || stat.size > limit) throw new Error('Expected a regular log of at most 2 MiB.')
       const log = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file))
-      const rows = fold(log, file, { ...query, saved: true })
-      if (rows === undefined) throw new Error('Unrecognized or incomplete test log. Inspect the original file.')
+      const rows = field ? answer(log, query, field) : fold(log, file, { ...query, saved: true })
+      if (rows === undefined) throw new Error('Unsupported report or missing field. Inspect the original file.')
       if (!rows) {
         console.error('No matching passing test in this report.')
         process.exitCode = 1
-      } else console.log(rows)
+      } else if (field) process.stdout.write(rows)
+      else console.log(rows)
     } catch (error) {
       console.error(error.message)
       process.exitCode = 2
@@ -84,12 +108,17 @@ if (args[0] === '--at' || args[0] === '--find') {
   }
 } else if (args[0] === '--') args.shift()
 if (!args.length || ['--help', '-h'].includes(args[0])) {
-  console.log(`Usage: compactecho-test [--find TEXT | --at N] -- TEST_COMMAND
-  compactecho-test -- pytest -v --color=no
+  console.log(`Usage: compactecho-test [--totals | --compact] -- TEST_COMMAND
+  compactecho-test [--field function|parameter|id] (--find TEXT | --at N) (-- TEST_COMMAND | --log FILE)
+  compactecho-test --field parameter --find sku-049- --log /path/to/stdout.log
+  compactecho-test --totals -- pytest -v --color=no
   compactecho-test --find cart -- pytest -v --color=no
   compactecho-test --find cart --log /path/to/stdout.log
   compactecho-test --at 1 -- npm test -- --reporter=verbose --color=false
 
+Without a mode stdout passes through. --totals folds large consecutive pytest
+ranges for count-only tasks. --compact also tries smaller reports
+and Vitest. --field extracts exact values locally from clean pytest reports.
 --find shows all literal matches in passing test IDs. --at uses 1-based
 report order. With -- the entire suite runs. Failed or unmatched runs pass through.
 With --log only the supplied file is read. A miss exits 1 and an invalid log exits 2.
@@ -106,7 +135,8 @@ if (!recognized) {
 }
 cleanup()
 const child = spawn(args[0], args.slice(1), { shell: false, stdio: ['inherit','pipe','pipe'] })
-let parts = [], size = 0, bypass = process.env.COMPACTECHO_FULL === '1' || needsDetails(args)
+// An unmarked run is a pass-through, including inside existing project scripts.
+let parts = [], size = 0, bypass = (!format && !query) || process.env.COMPACTECHO_FULL === '1' || needsDetails(args)
 function pass() {
   if (bypass) return
   bypass = true

@@ -6,6 +6,11 @@ import json
 import math
 from pathlib import Path
 
+if __package__:
+    from .gate import gate
+else:
+    from gate import gate
+
 DATA = Path(__file__).parent / "results" / "codex.jsonl"
 
 
@@ -62,6 +67,41 @@ def read_pairs(path):
     return pairs
 
 
+def evaluate(pairs, stage, control, bypass=None):
+    """Include every complete pair. Compare only within the same task family."""
+    trials, noise = [], []
+    for (s, case, _), pair in pairs.items():
+        if s != stage and s != bypass:
+            continue
+        a, b = pair["off"], pair["on"]
+        off, on = [cost(row["tokens"]) for row in (a, b)]
+        if any(
+            r.get("shell_filter") is not False
+            or r.get("used_lookup") is not False
+            or r.get("log_followups") != 0
+            for r in (a, b)
+        ):
+            raise ValueError(f"Unexpected command or follow-up in {s} / {case}")
+        if case == control or s == bypass:
+            if a["result_bytes"] != b["result_bytes"] or b["folded"] or not off:
+                raise ValueError(f"Invalid no-op control in {stage}")
+            noise.append(on / off - 1)
+        else:
+            if not b["folded"] or a["result_bytes"] - b["result_bytes"] < 30 * 1024:
+                raise ValueError(f"Insufficient reduction in {case}")
+            trials.append((off, on, a["correct"] and b["correct"], b["commands"] > a["commands"]))
+    total = sum(t[0] for t in trials)
+    reduced = sum(t[1] for t in trials)
+    ok = gate(trials, noise)
+    print(
+        f"{stage}: {sum(t[1] < t[0] for t in trials)}/{len(trials)} lower, "
+        f"{total:.6f} -> {reduced:.6f}, {1-reduced/total:+.2%} savings. "
+        f"Worst control swing {max(map(abs,noise)):.2%}. "
+        f"Acceptance: {'PASS' if ok else 'FAIL'}."
+    )
+    return ok
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path, nargs="?", default=DATA)
@@ -70,6 +110,11 @@ def main():
     if path == DATA:
         searches = {"detail": 2, "middle": 2, "parameter": 2}
         expected = {
+            "counts-cli": dict(pass400=2, pass600=2, pass800=2, quiet=2),
+            "edit-bypass": {"edit-shipping": 2, "edit-stock": 2},
+            "superseded": {"edit-shipping": 2, "edit-stock": 2},
+            "edit-cli": {f"edit-{case}": 2 for case in ("quiet", "total", "shipping", "stock")},
+            "bypass-cli": searches,
             "trial-auto": dict(searches, quiet=2),
             "trial-hint": searches,
             "trial-tools": dict(searches, pass100=1, pass300=1, quiet=2),
@@ -95,6 +140,15 @@ def main():
             for i in range(n)
         }:
             raise ValueError("Published sample is missing a scenario or round")
+        for (stage, case, _), pair in pairs.items():
+            if stage == "bypass-cli" and (
+                pair["on"]["result_bytes"] != pair["off"]["result_bytes"]
+                or any(r["folded"] or r["used_lookup"] for r in pair.values())
+            ):
+                raise ValueError(f"Expected original, unselected output in {case}")
+        if not evaluate(pairs, "counts-cli", "quiet"):
+            raise ValueError("Long test counts did not pass the savings gate")
+        evaluate(pairs, "edit-cli", "edit-quiet", "edit-bypass")
     groups = defaultdict(list)
     for (stage, case, _), pair in pairs.items():
         groups[(stage, case)].append(pair)
@@ -104,7 +158,9 @@ def main():
     for (stage, case), series in groups.items():
         off, on = [sum(p[mode]["estimated_credits"] for p in series) for mode in ("off", "on")]
         extra = sum(p["on"]["commands"] - p["off"]["commands"] for p in series)
-        if not all(p["on"]["folded"] for p in series):
+        if stage == "superseded":
+            note = "superseded, excluded"
+        elif not all(p["on"]["folded"] for p in series):
             note = "control / bypass"
         elif any(p["on"]["commands"] > p["off"]["commands"] for p in series):
             note = "extra lookup"

@@ -21,7 +21,7 @@ function exec(env:Record<string,string>={}, args=[runner,'-v']){
     env:{PATH:process.env.PATH,TMPDIR:dir,FIXTURE:log,...env},encoding:'utf8',maxBuffer:3*1024*1024})
 }
 it('folds long successful output, preserves the full log privately and cleans it after a day',()=>{
- const result=exec()
+ const result=exec({},["--compact","--",runner,"-v"])
  expect(result.status).toBe(0)
  expect(result.stdout).toContain('98 pass rows folded')
  const path=result.stdout.trim().split('Full test output: ')[1]
@@ -45,7 +45,7 @@ it('returns unmodified output and original status on error, warning, opt-out or 
  expect(warn.stdout).toBe(log)
  expect(warn.stderr).toBe('diagnostic')
  expect(exec({COMPACTECHO_FULL:'1'}).stdout).toBe(log)
- expect(exec({OVERSIZE:'1'}).stdout).toBe('L'.repeat(2097154))
+ expect(exec({OVERSIZE:'1'},['--compact','--',runner,'-v']).stdout).toBe('L'.repeat(2097154))
  expect(exec({FIXTURE:'== 1 passed in 0.1s =='}).stdout).toBe('== 1 passed in 0.1s ==')
  expect(readdirSync(dir)).toEqual(before)
 })
@@ -58,7 +58,7 @@ it('runs direct tests without shell evaluation',()=>{
 it('leaves targeted requests untouched, with no recovery file needed', () => {
   const before = readdirSync(dir)
   for (const flag of ['-kcart','-mfast','test_x.py::test_id','--collect-only','--durations=5','--last-failed']) {
-    const command = exec({},[runner,'-v',flag])
+    const command = exec({},['--compact','--',runner,'-v',flag])
     expect(command.status).toBe(0)
     expect(command.stdout).toBe(log)
   }
@@ -66,7 +66,7 @@ it('leaves targeted requests untouched, with no recovery file needed', () => {
 })
 it('does not hide a single unusual parameter in the middle of a consecutive run', () => {
   const id = 'test_cart[SKU-049-spring/blue]'
-  const result = exec({FIXTURE:log.replace('test_cart[49]',id)})
+  const result = exec({FIXTURE:log.replace('test_cart[49]',id)},['--compact','--',runner,'-v'])
   expect(result.stdout).toBe(log.replace('test_cart[49]',id))
   expect(result.stdout).not.toContain('step 1')
 })
@@ -104,7 +104,7 @@ it('uses printed order for Vitest queries and keeps slow rows with their origina
   expect(out).not.toContain(rows[3])
 })
 it('queries the same saved log offline with no repeat test command or new backup',()=>{
-  const saved=exec().stdout.trim().split('Full test output: ')[1]
+  const saved=exec({},['--compact','--',runner,'-v']).stdout.trim().split('Full test output: ')[1]
   const before=readdirSync(dir)
   const local=(...args:string[])=>spawnSync(process.execPath,[entry,...args],{
     cwd:dir,env:{PATH:'',TMPDIR:dir},encoding:'utf8',
@@ -120,4 +120,57 @@ it('queries the same saved log offline with no repeat test command or new backup
   expect(local('--at','1','--log',join(dir,'missing')).status).toBe(2)
   expect(readdirSync(dir)).toEqual(before)
   expect(readFileSync(saved,'utf8')).toBe(log)
+})
+
+function largePytest() {
+  return Array.from({length: 600}, (_, i) => {
+    const file = i >= 200 && i < 400 ? 'b.py' : 'a.py'
+    const fn = ['zero', 'one', 'two', 'three', 'four', 'five'][Math.floor(i / 100)]
+    return file + '::TestCart::test_calculate_subtotal_' + fn + '[' + (i % 100) +
+      '] PASSED    [' + Math.floor((i + 1) / 6) + '%]'
+  }).join('\n') + '\n==== 600 passed in 0.01s ====\n'
+}
+
+it('leaves short logs untouched and folds large adjacent runs without merging files or functions', () => {
+  const before = readdirSync(dir)
+  expect(exec().stdout).toBe(log)
+  expect(exec({},['--totals','--',runner,'-v']).stdout).toBe(log)
+  expect(readdirSync(dir)).toEqual(before)
+  const raw = largePytest()
+  expect(exec({FIXTURE:raw}).stdout).toBe(raw)
+  const out = exec({ FIXTURE:raw },['--totals','--',runner,'-v']).stdout
+  expect(out).toContain('598 pass rows folded')
+  expect(out.match(/PASS [ab]\.py/g)).toEqual(['PASS a.py','PASS a.py','PASS b.py','PASS b.py','PASS a.py','PASS a.py'])
+  expect(out).toContain('zero[0] PASSED')
+  expect(out).toContain('zero[1] to ::TestCart::test_calculate_subtotal_zero[99]')
+  expect(out).toContain('five[0] to ::TestCart::test_calculate_subtotal_five[98]')
+  expect(out).toContain('five[99] PASSED')
+  expect(readFileSync(out.trim().split('Full test output: ')[1], 'utf8')).toBe(raw)
+})
+
+it('never folds a large totals run with a gap, duplicate, unusual ID, diagnostic or selector', () => {
+  const raw = largePytest()
+  const before = readdirSync(dir)
+  for (const extra of ['[38]', '[36]', '[037]', '[sku-37]', '[a::b]', '[37] marked']) {
+    const changed = raw.replace('one[37]', 'one' + extra)
+    expect(exec({ FIXTURE:changed },['--totals','--',runner,'-v']).stdout).toBe(changed)
+  }
+  expect(exec({FIXTURE:raw,DIAG:'1'},['--totals','--',runner,'-v']).stdout).toBe(raw)
+  expect(exec({FIXTURE:raw,STATUS:'1'},['--totals','--',runner,'-v']).stdout).toBe(raw)
+  expect(exec({FIXTURE:raw},['--totals','--',runner,'-k','three']).stdout).toBe(raw)
+  expect(readdirSync(dir)).toEqual(before)
+})
+
+it('extracts a local field on request and preserves errors, misses and the private report', () => {
+  const args = ['--field','parameter','--at','50','--',runner,'-v']
+  const result = exec({},args)
+  expect(result.stdout).toBe('49\n')
+  const saved = result.stderr.trim().split('Full test output: ')[1]
+  expect(readFileSync(saved,'utf8')).toBe(log)
+  expect(exec({STATUS:'1'},args).stdout).toBe(log)
+  expect(exec({DIAG:'1'},args).stdout).toBe(log)
+  expect(exec({},['--field','parameter','--find','absent','--',runner]).stdout).toBe(log)
+  for (const bad of [['--field','number','--at','1'],['--field','id'],['--compact','--field','id','--at','1']]) {
+    expect(exec({},[...bad,'--',runner]).status).toBe(2)
+  }
 })

@@ -24,6 +24,9 @@ jobs:
         run: |
           echo '## Live pytest checks on this runner' >> "$GITHUB_STEP_SUMMARY"
           python3 bench/smoke.py | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 bench/lookups.py
+          python3 bench/test_fixture.py
+      - run: python3 -m unittest bench.test_gate
       - name: Verify recorded usage offline
         shell: bash
         run: |

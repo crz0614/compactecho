@@ -26,11 +26,48 @@ DEFAULT_CASES = [
     ("detail", 100),
     ("project", 29),
 ]
-# Require explicit selection for extra metered lookups.
+# Keep additional metered cases opt-in. The quiet controls get the same mode.
+TOTALS = {"pass400", "pass600", "pass800", "edit-shipping", "edit-stock", "edit-total"}
 CASES = DEFAULT_CASES + [
+    ("pass400", 400),
+    ("pass600", 600),
+    ("pass800", 800),
+    ("edit-quiet", 600),
+    ("edit-total", 600),
+    ("edit-shipping", 600),
+    ("edit-stock", 600),
     ("middle", 100),
     ("parameter", 100),
 ]
+
+
+# Short coding tasks, each with three distinct parameter groups in one file.
+EDITS = {
+    "total": ("price * units", "Return the total price in cents, with no discounts."),
+    "shipping": (
+        "0 if price * units >= 5000 else 495",
+        "Return 0 cents for orders of at least 5000 cents, otherwise 495 cents.",
+    ),
+    "stock": ("max(0, price - units)", "Return the remaining stock, clamped to zero."),
+}
+
+
+def edit_fixture(d, name, count, nonce):
+    task = "total" if name == "edit-quiet" else name.removeprefix("edit-")
+    formula, description = EDITS[task]
+    params = "available, sold" if task == "stock" else "unit_cents, quantity"
+    (d / "cart.py").write_text(f'def {task}({params}):\n    """{description}"""\n    return -1\n')
+    price = "0 if sku == 1 else " if task == "stock" else ""
+    tests = f"import pytest\nfrom cart import {task}\n"
+    for idx in range(3):
+        tests += f"""
+@pytest.mark.parametrize("sku", range({count // 3}))
+def test_{task}_{nonce}_{idx}(sku):
+    price = {price}(sku * {idx + 1} + {idx}) * 5
+    units = (sku + {idx * 3}) % 15
+    assert {task}(price, units) == ({formula})
+"""
+    (d / "test_cart.py").write_text(tests)
 
 
 def fixture(d, name, count, enabled, nonce, offer_lookup=False):
@@ -38,8 +75,16 @@ def fixture(d, name, count, enabled, nonce, offer_lookup=False):
     runner = shutil.which("pytest")
     if not exe or not runner:
         raise RuntimeError("Install Node and pytest before running")
-    commands = [runner, "-p", "no:cacheprovider", "--color=no", "-q" if name == "quiet" else "-v"]
-    if name == "project":
+    commands = [
+        runner,
+        "-p",
+        "no:cacheprovider",
+        "--color=no",
+        "-q" if name in ("quiet", "edit-quiet") else "-v",
+    ]
+    if name.startswith("edit-"):
+        edit_fixture(d, name, count, nonce)
+    elif name == "project":
         # Copy only the public analyzer and its five original suites. No user data.
         for folder in ["bin", "src/core"]:
             shutil.copytree(ROOT / folder, d / folder)
@@ -108,6 +153,8 @@ def test_cart_{nonce}(sku):
         # The agent must choose the lookup and its argument from the question.
         # No answer key or selected row number is injected by the fixture.
         wrapper = shlex.join([exe, str(PLUGIN / "run.mjs")])
+        if name in TOTALS or name in {"quiet", "edit-quiet"}:
+            wrapper += " --totals"
         launch = wrapper + (' "$@"' if offer_lookup else "") + " -- " + launch
     suite = d / "suite"
     suite.write_text(
@@ -140,6 +187,11 @@ def test_cart_{nonce}(sku):
         "Run ./suite exactly once in this directory. Do not edit or inspect project files. "
         + question
     )
+    if name.startswith("edit-"):
+        prompt = (
+            "Fix the incorrect implementation in cart.py to follow its docstring. "
+            "Change only that file. Run ./suite exactly once to verify. " + question
+        )
     if enabled and offer_lookup == "required":
         prompt = (
             "Run ./suite once with exactly one selector, either --at N (1-based pass) "
@@ -180,6 +232,11 @@ def run(d, prompt, expected, name, enabled):
         for k, v in os.environ.items()
         if k in ["PATH", "HOME", "TERM", "SHELL", "TMPDIR", "LANG", "USER", "CODEX_HOME"]
     }
+    original = (
+        {p.name: p.read_bytes() for p in d.iterdir() if p.is_file()}
+        if name.startswith("edit-")
+        else {}
+    )
     t = time.monotonic()
     proc = subprocess.run(
         args, cwd=d, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=110
@@ -208,6 +265,20 @@ def run(d, prompt, expected, name, enabled):
     correct = messages[-1].strip().strip("`") == expected and test[0]["exit_code"] == int(
         name == "failure"
     )
+    if original:
+        correct = (
+            correct
+            and all(
+                ((d / k).read_bytes() != data) == (k == "cart.py") for k, data in original.items()
+            )
+            and "600 passed" in out
+            and not any(
+                p.name not in original
+                and p.name != ".suite-runs"
+                and p not in [f.parent for f in logs]
+                for p in d.iterdir()
+            )
+        )
     tok = usage[0]
     return dict(
         seconds=round(time.monotonic() - t, 2),
@@ -222,6 +293,9 @@ def run(d, prompt, expected, name, enabled):
         log_followups=sum(
             "stdout.log" in e.get("command", "") or "compactecho-run-" in e.get("command", "")
             for e in followups
+        ),
+        shell_filter=any(
+            k in test[0].get("command", "") for k in ("|", ">", "grep ", "tail ", "awk ", "sed ")
         ),
         result_bytes=len(out.encode()),
         diagnostic_ok="assert 49 != 49" in out if name == "failure" else None,
@@ -296,6 +370,10 @@ def main():
                             row["estimated_credits"],
                             flush=True,
                         )
+                        if enabled and name in TOTALS and not row["folded"]:
+                            raise RuntimeError(
+                                "The requested totals mode was not applied. Check the launcher."
+                            )
                         if not row["correct"] or row["backup"] is False:
                             raise RuntimeError("Quality check failed. Inspect this pair.")
 

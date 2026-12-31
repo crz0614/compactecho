@@ -1,5 +1,7 @@
 import { maxBytes, parseReport } from '../../plugins/compact-tests/report.mjs'
 
+import { pytestFields } from '../../plugins/compact-tests/answer.mjs'
+
 const $ = id => document.getElementById(id)
 const text = (id, value) => { $(id).textContent = value }
 const query = $('query')
@@ -67,7 +69,22 @@ function render() {
     const raw=document.createElement('pre')
     raw.textContent=report.lines[r.i]
     summary.append(num,label,time)
-    detail.append(summary,raw)
+    detail.append(summary)
+    if (!report.vitest) {
+      const values = pytestFields(r)
+      if (values) {
+        const fields = document.createElement('dl')
+        for (const [key, label] of [['function',t('函数名','Function')],['parameter',t('参数','Parameter')]]) {
+          if (values[key] === undefined) continue
+          const term = document.createElement('dt'), value = document.createElement('dd')
+          term.textContent = label
+          value.textContent = values[key]
+          fields.append(term,value)
+        }
+        detail.append(fields)
+      }
+    }
+    detail.append(raw)
     list.append(detail)
   }
   $('prev').disabled = page === 0
@@ -85,7 +102,9 @@ function ui() {
   text('lang',t('English','中文'))
   text('drop',t('松开以打开日志','Drop to open log'))
   text('reset',t('清除文件并恢复示例','Clear file and restore sample'))
-  text('note',t('点击测试展开原文。图中橙色表示耗时达到 100 ms。','Open any test to see its source line. Amber marks 100 ms or more.'))
+  text('note', report && !report.vitest
+    ? t('展开查看函数名、参数和日志原文。点击字段即可选中。','Open a result to see the function, parameter and original line. Click a value to select it.')
+    : t('点击测试展开原文。图中橙色表示耗时达到 100 ms。','Open any test to see its source line. Amber marks 100 ms or more.'))
   $('prev').ariaLabel=t('上一页','Previous page')
   $('next').ariaLabel=t('下一页','Next page')
   query.placeholder=t('按名称、参数搜索，或输入 #50 定位序号','Search by ID or parameter, or use #50')

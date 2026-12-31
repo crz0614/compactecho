@@ -27,11 +27,13 @@ function numericRun(nodes) {
   }
 }
 
-export function fold(log, path, query) {
+export function fold(log, path, query, rangesOnly = false) {
   if (typeof path !== 'string' || !path || /[\r\n]/.test(path)) return
   const report = parseReport(log)
   if (!report || (!query?.saved && report.rows.length < 10)) return
   const { lines, rows, summary, vitest } = report
+
+  if (rangesOnly && vitest) return
 
   // Keep the slowest three and every 100ms+ case in place. pytest -v
   // has no per-row timing; its separate --durations table stays intact.
@@ -74,7 +76,10 @@ export function fold(log, path, query) {
     const file = foldable.get(i)
     if (!file) { result.push(lines[i++]); continue }
     const start = i
-    while (foldable.get(i) === file) i++
+    // Keep adjacent functions separate, even in the same file. Do not sort,
+    // deduplicate or move an irregular ID into another group.
+    const family = rangesOnly ? lines[i].split('[', 1)[0] + '[' : null
+    do { i++ } while (foldable.get(i) === file && (!family || lines[i].startsWith(family)))
     // Strip only the repeated file prefix and validated pytest progress.
     // Keep the full suite path, duplicate titles and Vitest timings in log order.
     const group = lines.slice(start, i)
@@ -82,6 +87,7 @@ export function fold(log, path, query) {
       ? line.slice(line.indexOf(' > ') + 3)
       : line.slice(file.length + 2, line.lastIndexOf(' PASSED ')))
     const range = vitest ? undefined : numericRun(nodes)
+    if (rangesOnly && !range) return
     const header = '  PASS ' + file + ' (' + nodes.length + ')'
     const block = range ? header + range : header + '\n  ' + nodes.join('\n  ')
     if (Buffer.byteLength(block) < Buffer.byteLength(group.join('\n'))) result.push(block)

@@ -2,6 +2,44 @@
 
 **For an existing report, search the file locally.** The [offline lookup](../plugins/compact-tests/README.md) runs without a model or another test execution. If you start a Codex session to ask the question, that session still uses your allowance.
 
+## Version 0.4
+
+Use **local lookup** for individual names. Use **`--totals`** only when an agent needs counts from an already verbose, long pytest run. Keep the ordinary command for edits. The standalone wrapper has no global installation step and an unmarked command passes output through.
+
+| Task | Pairs | Standard credits off → on (estimated) | Result |
+|---|---:|---:|---|
+| Count successful and failed tests, 400–800 cases | 6 | 5.68621 → 2.53850 | 55.4% lower, all six lower |
+| Count controls, 180 bytes both ways | 2 | 0.77634 → 0.92732 | 19.4% higher, no folding |
+| Look up an individual name, original output both ways | 6 | 2.48302 → 2.69774 | 8.6% higher, no folding |
+| Edit code, verify it and report counts | 6 | 4.223595 → 3.509038 | 16.9% lower, 2/6 lower |
+| Edit controls, quiet output | 2 | 1.17570 → 1.17534 | 0.03% lower, no folding |
+| Edit controls, original verbose output | 4 | 4.20376 → 3.53880 | 15.8% lower, no folding |
+
+The count and edit rows use the compressed test command on the enabled side. Control rows use the original output on both sides. These were separate, short `codex exec` sessions on GPT-6.2 Sol at standard speed, using the low reasoning setting, CLI 0.180.0-alpha.5.1 and pytest 8.4.2. The harness turns off user config, hooks, subagents, web search and memories. It captures the whole CLI turn including tool use. It cannot reproduce every long-lived editor thread. No subscription percentage or per-thread debit was available. Estimate with the rates below.
+
+### Why the old lookup got more expensive
+
+The 0.3 selector trial had **3,006 additional uncached input tokens** (+0.150300 estimated credits), 4,788 additional cached tokens (+0.011970) and 73 fewer output tokens (−0.018250). Total increase was 0.144020, or 5.76%. All answers were correct and neither side did extra log reads. The enabled prompt included selector instructions. The two largest increases accounted for more than the net increase. The records do not isolate prompt changes, model choices or caching as the cause.
+
+In 0.4 we replayed the six original requests with identical prompts, no selector instructions, and 50,406 captured bytes on each side. Uncached input still grew 4,213 tokens. All 12 answers were correct. Individual changes ranged from 1.3% lower to 19.8% higher. For the quiet count controls the wrapped side also measured higher twice. This may include systematic differences. Neither equal stdout nor command count guarantees equal model input. We never subtract those differences to improve the reported result.
+
+For a deterministic answer outside the agent, `python3 bench/lookups.py` replays all six original requests locally, both with a fresh run and against the saved file. It checks expected answers with opaque suffixes, exactly one suite execution, and byte-identical output in pass-through mode. It does not send model requests. Starting an agent to run this command would still consume usage.
+
+### How to interpret the long tests
+
+- We fixed the prompt and script name across paired runs. Order reversed in round two. All count pairs ran once per side with two shell commands, correct answers and no follow-up reads. Whole-turn uncached input dropped from 99,359 to 36,405 tokens. The smallest reduction in estimated cost was 48.9%, the largest 61.6%. These numeric pytest IDs are unusually compressible. No comparison with native quiet mode is implied.
+- Coding tasks required one small Python fix (total, shipping or stock) and a 600-case run. We checked the edited file, original tests and launcher, exit code, answer and reported pass count. The first four shipping and stock pairs had weak coverage of cheap shipments and overselling. They remain under `superseded` and are excluded even where their estimates were favorable. We reran both tasks after adding negative controls. The first corrected retest loaded the earlier launcher before the explicit totals flag was introduced. Its four pairs returned the original verbose output on both sides and are marked `edit-bypass`. We include them as additional controls in the editing gate. We reran the four pairs with `--totals` verified. New live trials stop on a missing expected fold. Four of six active editing pairs cost more (0.59% to 1.65% higher). One 50.93% drop accounts for most of the pooled reduction. A verbose pass-through control fell 47.36% without any compression.
+- CI recomputes the recorded estimates. A category passes only with at least six pairs, two controls, correct answers, no extra commands, a lower estimate in every pair, and a pooled reduction greater than both 5% and the largest absolute relative control change. CI requires the count category to pass. It reports the editing category separately. This is a release rule for a narrow workload, not a statistical guarantee or a feedback loop in the user's agent.
+- The count measurement used the same compacted output now requested with `--totals`. The script hides this implementation detail from the model. Local regression tests exercise the shipped flag and verify each range and private log. The guard requires at least 30 KiB saved. The 0.3 formatter remains available via `--compact`. Neither option is automatically added to any agent.
+
+The new sample has 30 pairs including the four superseded comparisons. The previous 57 pairs are preserved. To check it without calling a model, run `python3 bench/report.py`. The following optional commands **consume subscription usage**. Use the environment and account precautions in Reproduce below.
+
+```sh
+python3 bench/measure.py --live --rounds 2 --cases quiet pass400 pass600 pass800 --output /tmp/ce-counts.jsonl
+python3 bench/measure.py --live --rounds 2 --cases detail middle parameter --output /tmp/ce-bypass.jsonl
+python3 bench/measure.py --live --rounds 2 --cases edit-quiet edit-total edit-shipping edit-stock --output /tmp/ce-edits.jsonl
+```
+
 ## Version 0.3
 
 We tested three questions with opaque answers, twice each with the order reversed. Find the first passing function, find the middle function by prefix, and find an individual parameter by prefix. Each question ran with and without the wrapper. The six wrapped CLI runs all used the requested selector, answered correctly, ran the suite once and made no follow-up log reads.
