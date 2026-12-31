@@ -1,35 +1,92 @@
-# CompactEcho — See what your agent reads twice.
+# CompactEcho
 
-[Live demo](https://crz0614.github.io/compactecho/) · [GitHub](https://github.com/crz0614/compactecho)
+**English** · [简体中文（含 Token 对照表与使用指南）](README.zh-CN.md) · [Quick start](#quick-start) · [Claude Code demo](https://crz0614.github.io/compactecho/)
 
-Inspect which file reads come back after Claude Code compacts its context. Follow a timeline arc to compare turns, line ranges, SHA-256 prefixes and exact byte counts.
+CompactEcho includes a command-line tool for batching Codex edits, a local viewer for Claude Code transcripts and an offline test lookup. **The token comparison below covers only `compactecho-work`**, the Node.js command that combines pending edits into one new Codex session. It runs directly from your terminal without installing a Codex Skill or hooks. It leaves existing chats alone.
 
-The built-in example is entirely synthetic. Across two compactions, **52,200 of 65,799 recovery bytes repeated (79.3%)**. The agent read `src/auth/session.ts` on Call +1 both times. A change to `src/api/routes.ts` kept that read out of the echo total.
+## Token comparison
 
-## Combine two pending edits in one Codex session
+Across six pairs of edits, `compactecho-work` used **38.90% fewer tokens than two separate Codex sessions** and **21.47% more than asking for both changes in one message**. If you can write that message yourself, do it.
 
-Use this when two compatible tickets would otherwise start two **separate** Codex runs against the same file. If you already put both requests into one message, keep doing that. Six paired batches on three real projects used **42.42% less estimated credit than two separate runs** and **3.46% more than a plain combined request**. The latter won three of six comparisons. The [experiment](bench/projects/README.md) includes unsuccessful approaches and limitations.
+Each row counts all input and output tokens for both edits, including tool use. The last two columns compare the tool with each alternative. A minus sign means the tool used fewer tokens.
 
-From the trusted project's root, give the tool one or more trusted JSON files. It checks that every target and test command match, keeps ticket order and rejects duplicates. Review the proposed work before running it. This example previews two independent jobs locally with Node alone.
+| Edits | Two sessions | One message | Tool | vs. two sessions | vs. one message |
+|---|---:|---:|---:|---:|---:|
+| CompactEcho · test paths and ordinals | 151,170 | 66,169 | 153,475 | +1.52% | +131.94% |
+| CompactEcho · test filters | 161,804 | 81,163 | 82,939 | -48.74% | +2.19% |
+| ms · leading plus and whitespace | 163,319 | 66,151 | 80,081 | -50.97% | +21.06% |
+| ms · signs and unit spacing | 130,109 | 76,368 | 66,679 | -48.75% | -12.69% |
+| Boltons · indexing and bit width | 180,487 | 120,541 | 100,349 | -44.40% | -16.75% |
+| Boltons · empty bit conversions | 197,780 | 84,928 | 118,120 | -40.28% | +39.08% |
+| **Total** | 984,669 | 495,320 | 601,643 | -38.90% | +21.47% |
+
+For example, accepting a leading `+` and trimming spaces in a duration parser took 163,319 tokens in separate sessions, 80,081 with the tool and 66,151 in one plain request. The tool saved tokens in five of six pairs against separate sessions. Adding test paths and ordinals used 1.52% more.
+
+**Tokens and credits differ.** Cached input is already part of input, and reasoning is part of output. We count each token once. The total percentage uses the summed counts. Weighting cached input, uncached input and output at their respective rates gave **42.42% lower estimated credit usage** than separate sessions and **3.46% higher** than one plain request. These estimates do not measure subscription debits.
+
+We tested six pairs across three projects with GPT-6.2 Sol, once per method per pair. All three methods passed the original tests and independent acceptance checks. We tuned the brief on these same six pairs. Batching also avoids a second startup and a second required test run. Results for single edits and long chats remain unmeasured. [Raw counts](bench/results/work.jsonl) · [Method and limitations](bench/projects/README.md)
+
+## When to use it
+
+Use it when you already have separate tickets for **the same file**, they share **one exact test command**, and you can verify them together. The CLI checks paths and commands for equality. You decide whether the changes are compatible.
+
+### When to skip batching
+
+- You have one change or can already ask for everything together. A single ticket gets a single-edit prompt.
+- You need a multi-file refactor or different test commands. Mismatched targets or commands stop the tool before it calls Codex.
+- Tickets conflict, require individual sign-off or depend on the outcome of an earlier step. Run them in order and inspect the intermediate results.
+- The project or job files come from an untrusted source. Codex can run commands and edit files. Keep secrets out of prompts and attachments.
+
+## Quick start
+
+### Preview locally
+
+Use Git and Node.js 20.19+ on the 20.x line or 22.12+. Run these commands in a shell such as Bash or Zsh. If you already have a checkout, start in its root and skip the first two lines.
 
 ```sh
-node bin/compactecho-work.mjs bench/projects/example/first.json bench/projects/example/second.json
+git clone https://github.com/crz0614/compactecho.git
+cd compactecho
+CE_WORK="$PWD/bin/compactecho-work.mjs"
+node "$CE_WORK" bench/projects/example/first.json bench/projects/example/second.json
 ```
 
-Each file has the following shape.
+You should see two numbered requirements and one test command. The preview needs no `npm install` or Codex login. It prints the brief without calling a model, running tests or editing files.
+
+### Run on your own project
+
+In the same terminal, move to your target project's root. Put each request in a JSON file like [first.json](bench/projects/example/first.json) and [second.json](bench/projects/example/second.json). Replace the example values with your project's relative source path, task and test command. Keep `target` and `check` identical and give each file a different `tickets` list.
 
 ```json
 {
-  "target": "src/cart.js",
-  "tickets": ["Preserve zero-priced items in the totals."],
+  "target": "src/duration.js",
+  "tickets": ["Accept one leading plus sign in a duration."],
   "check": "npm test"
 }
 ```
 
-- After reviewing the preview, use `node /path/to/compactecho/bin/compactecho-work.mjs --run first.json second.json` from the checkout to edit. The tool sends a single brief to `codex exec --json -`, using your CLI settings and model allowance. It installs no hooks. Use a clean working copy. The agent can run commands and change files.
-- Use 1–8 requirements, one non-hidden relative file, and one exact verification command. One requirement uses the ordinary unbatched prompt. Supply a JSON job on stdin with `-`. Incompatible jobs stop before calling Codex. Check for conflicts yourself and run separately if intermediate checks are required.
-- The CLI looks for a completed turn and a successful exact check. A reported later file change or changed target metadata invalidates verification. Command variations can cause a conservative failure. A successful exit does not enforce file scope or guarantee correct behavior. Inspect the diff and test your requirements. A failed check leaves changes for inspection.
-- Optional `--attach` includes the entire target in the preview or prompt, up to 8 KiB for UTF-8 JS, MJS, TS, TSX or Python. Never use it for sensitive files. It rejects symlinks and stale snapshots at handoff. Normal Codex reads remain possible in either mode.
+For the second file, the task could be “Ignore spaces around a duration.” Use 1–8 distinct requirements in total. The target must be an existing regular file, with no hidden path segments or symlinks. You can use `-` for one JSON job on stdin.
+
+Preview your own jobs first.
+
+```sh
+node "$CE_WORK" first.json second.json
+```
+
+**Only run the next command if you want Codex to edit the project.** Use a clean checkout and a signed-in Codex CLI on your PATH. `--run` sends the reviewed brief to one `codex exec --json -` session using your settings and allowance.
+
+```sh
+node "$CE_WORK" --run first.json second.json
+```
+
+Review the diff and verify both changes. The CLI looks for a completed turn and a successful exact check. A different command spelling, a reported later file change or changed target metadata can invalidate verification. Failed checks leave edits in place. The target path guides the agent. The tool cannot prevent edits elsewhere.
+
+Optional `--attach` includes the entire source in the preview or prompt. It accepts UTF-8 JS, MJS, TS, TSX and Python files up to 8 KiB and checks for stale contents before handoff. Leave it off for sensitive files. Codex can still read project files during a run.
+
+## Claude Code transcript viewer
+
+Inspect which file reads come back after Claude Code compacts its context. Follow a timeline arc to compare turns, line ranges, SHA-256 prefixes and exact byte counts.
+
+The built-in example uses synthetic data. Across two compactions, **52,200 of 65,799 recovery bytes repeated (79.3%)**. The agent read `src/auth/session.ts` on Call +1 both times. A change to `src/api/routes.ts` kept that read out of the echo total. This measures repeated bytes in a demo, independently of the Codex benchmark.
 
 ## Offline test lookup
 
@@ -55,7 +112,7 @@ Only large, clean numeric ranges qualify. In six synthetic count-only pairs, the
 
 **Migration from 0.3** — an unmarked standalone invocation now passes output through. Use `--compact` to request the broader formatter for pytest or Vitest. See [Compact Tests](plugins/compact-tests/README.md) for all modes, backups and exit codes.
 
-## Run locally
+## Run the Claude Code viewer locally
 
 Use Node 20.19+ on the Node 20 line, or Node 22.12+.
 
@@ -69,7 +126,7 @@ npm run dev
 
 Open the URL printed by Vite. The browser starts with the example loaded. Drop one or more JSONL files, then choose a session for its timeline. The summary covers all loaded sessions. Switch on **Share-Safe Redact** before exporting to alias paths. The arrow beside the demo status downloads the fixture.
 
-## CLI
+## Claude Code transcript CLI
 
 The executable bundle uses Node built-ins only. After building, use `npm link` to make the command available locally, or substitute `node dist-cli/compactecho.js` below.
 
@@ -84,7 +141,7 @@ compactecho --help
 
 With no inputs, the CLI looks in `~/.claude/projects/*/*.jsonl` for files modified in the past 30 days. Project filtering compares the resolved path with non-alphanumeric characters replaced by hyphens to the project directory name. For a custom storage layout, pass files directly. Explicit files bypass the age filter. HTML reports are self-contained and require an unused output filename.
 
-## Counting rules
+## Transcript counting rules
 
 1. Each input file is an independent session in transcript order. System compact boundaries, compact metadata and fallback summary markers split intervals. Multiple tools in one assistant message count as one call. Text-only turns do not count.
 2. Pair successful Read results by tool ID. Prefer structured file text. Otherwise use the returned string or newline-joined text blocks, which can include tool formatting. Convert backslashes to slashes and remove leading `./`. No filesystem lookup, symlink resolution or case folding occurs.
@@ -93,11 +150,11 @@ With no inputs, the CLI looks in `~/.claude/projects/*/*.jsonl` for files modifi
 5. Recovery spans calls +1 through +5 after each boundary, ending at the next boundary if earlier. Divide the summed echo bytes by all successful file-read bytes in those windows, including changed and fresh reads. Empty windows contribute no bytes. A zero denominator displays 0%. Rankings and total echo bytes cover all calls across boundaries.
 6. KB means 1,000 bytes. Token estimates use the **~chars/4 heuristic**, implemented as rounded UTF-8 bytes divided by four. This proxy can skew heavily for non-ASCII text.
 
-Repeated text may be essential to resume work. CompactEcho does not measure cache hits, billed tokens, avoidable work or dollar savings.
+Repeated text may be essential to resume work. The transcript viewer cannot measure cache hits, billed tokens, avoidable work or dollar savings.
 
-## Privacy and limitations
+## Transcript privacy and limitations
 
-No inference calls, upload endpoint, telemetry or external assets. The browser processes selected files in memory. The CLI reads only local files. Neither interface sends the transcript anywhere. Large transcripts can take time and memory to parse.
+The viewer and the `compactecho` transcript CLI process local files without inference calls, uploads, telemetry or external assets. The browser keeps selected files in memory. The separate `compactecho-work --run` command invokes Codex and consumes usage. Large transcripts can take time and memory to parse.
 
 Exports omit tool inputs and file bodies. JSON includes metadata and content digests. Share cards shorten common home and repository prefixes by default. Share-Safe mode also aliases file and directory names, retaining depth and extensions. Deterministic aliases and digests can be correlated. Review reports before publication.
 
