@@ -84,7 +84,9 @@ Optional `--attach` includes the entire source in the preview or prompt. It acce
 
 ## Optional Codex skill
 
-**Experimental. Keep disabled for everyday work.** The [on-demand candidate](bench/ondemand.md) added zero first-request input tokens across five non-matches. In six matching coding pairs, total tokens fell 37.58% but estimated credits fell only 6.16%. Two pairs cost more. Across all eleven pairs estimated credits fell 2.49%. The release check remains on hold.
+**[Cache follow-up](bench/after-read.md)** · The opt-in after-read variant reduced estimated credits in all 12 pairs on the two previous regressions. Nine pairs had equal initial cached counts and used 14.00% fewer estimated credits in total. The sample covers only these two tasks. This route needs explicit approval of the exact source version. Keep it disabled for everyday work.
+
+**Earlier prompt-time experiment.** The [on-demand candidate](bench/ondemand.md) added zero first-request input tokens across five non-matches. In six matching coding pairs, total tokens fell 37.58% but estimated credits fell only 6.16%. Two pairs cost more. Across all eleven pairs estimated credits fell 2.49%. The release check remains on hold.
 
 This branch keeps the [earlier catalog skill](bench/skill.md) for comparison. Its directory entry added 65 input tokens in a short-question test. The candidate instead keeps the body outside skill discovery and reads it through a project-local hook only after matching two eligible tickets. Neither is enabled by cloning this repository.
 

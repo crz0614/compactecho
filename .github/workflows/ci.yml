@@ -13,7 +13,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: node --test bench/check_ondemand.mjs
+      - run: node --test bench/check_ondemand.mjs bench/check_after_read.mjs
       - run: npm run build
       - run: node dist-cli/compactecho.js --demo --json > /dev/null
       - uses: actions/setup-python@v5
@@ -38,6 +38,7 @@ jobs:
           python3 bench/work_report.py | tee -a results.txt
           python3 bench/skill_report.py | tee -a results.txt
           python3 bench/ondemand_report.py | tee -a results.txt
+          python3 bench/after_read_report.py | tee -a results.txt
           sed 's/^/    /' results.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Share the standalone offline viewer
         uses: actions/upload-artifact@v4

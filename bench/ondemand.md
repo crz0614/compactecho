@@ -2,6 +2,8 @@
 
 [中文结果](#中文结果) · [Recorded counts](results/ondemand.jsonl) · [Offline evaluator](ondemand_report.py) · [Hook and skill](../hooks/compactecho-on-demand/)
 
+**[Follow-up on the two regressions](after-read.md)**
+
 **Keep disabled.** The on-demand path removed the skill listing from the test projects. It reduced tokens in all six matched coding pairs. Estimated credits increased in two. Neither the sample nor the idle checks support a promise of stable savings.
 
 ## Whole-turn measurement

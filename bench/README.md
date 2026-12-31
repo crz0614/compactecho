@@ -4,7 +4,7 @@
 
 ## Experimental Codex skill
 
-[On-demand comparison](ondemand.md) · [Earlier catalog comparison](skill.md) · [Offline release check](ondemand_report.py)
+[Cache regression follow-up](after-read.md) · [On-demand comparison](ondemand.md) · [Earlier catalog comparison](skill.md) · [Offline release check](ondemand_report.py)
 
 ## Version 0.5
 

@@ -84,3 +84,5 @@ export function context(event, root, target, check) {
     return JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext } })
   } catch { return '' }
 }
+
+export { read as readSmallFile }
