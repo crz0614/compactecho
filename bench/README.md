@@ -1,8 +1,33 @@
-# How much does folding passing tests save?
+# Test lookups and measured usage
+
+**For an existing report, search the file locally.** The [offline lookup](../plugins/compact-tests/README.md) runs without a model or another test execution. If you start a Codex session to ask the question, that session still uses your allowance.
+
+## Version 0.3
+
+We tested three questions with opaque answers, twice each with the order reversed. Find the first passing function, find the middle function by prefix, and find an individual parameter by prefix. Each question ran with and without the wrapper. The six wrapped CLI runs all used the requested selector, answered correctly, ran the suite once and made no follow-up log reads.
+
+| Scope, six pairs each | Estimated credits off → on | Observed change |
+|---|---:|---:|
+| Codex CLI, including selector instructions and session overhead | 2.50030 → 2.64432 | 5.8% higher |
+| Small Codex tool loop with fixed selectors and zero cached input | 0.89820 → 0.24870 | 72.3% lower |
+
+The two results answer different questions. Test output dropped from 50,406 to 4,066 bytes in each comparison. Total CLI input grew from 262,482 to 270,276 tokens. The CLI estimate rose in five out of six pairs. The smaller loop used 17,164 versus 4,174 input tokens and 160 output tokens each way. It isolates the effect of returning only matches. The harness supplied only the requested ordinal or literal prefix, never the hidden answer suffix. It excludes the cost of choosing a selector in a full agent session. **The tests do not establish subscription savings in daily Codex use.**
+
+[The records](results/codex.jsonl) cover 36 new pairs and 21 earlier pairs. The five new stages are separate experiments.
+
+- **trial-auto** tested a format keeping every ID or an exact consecutive range. A middle-name question still triggered one additional log read. Two quiet controls changed the estimate by 9.0% in aggregate despite identical output sizes.
+- **trial-tools** tested this format in a minimal context. The two quiet controls each had identical token counts.
+- **trial-hint** gave the CLI an optional hint. None of six agents used a selector. These first three trials predate the stricter default size guard.
+- **lookup-cli** required agents to choose a selector. The first-name pairs cost 3.9% more, the middle names 11.6% more and parameter lookups 2.1% more. Small samples and cache differences limit inference.
+- **lookup-tools** exercised the same selectors in a minimal context. One local harness error interrupted collection during development. After repair we resumed at that missing invocation, retaining all completed measurements. Only complete paired turns are scored.
+
+The standalone automatic formatter now requires at least 2 KiB saved and output no larger than one third of the original. This is a conservative byte threshold. Mixed IDs that miss this threshold stay untouched. Focused lookups only need the 2 KiB condition. The format is local and opt-in. GitHub CI exercises output behavior on every push and rechecks the saved data. It never submits a model request.
+
+## Historical measurements from version 0.2
 
 For a long, clean test list and a question about totals, the wrapper reduced estimated credits in the four final Codex CLI pairs below. The same test suite with a question about a particular case cost more overall. Use this selectively.
 
-## Final CLI comparison
+### Earlier CLI comparison
 
 Each row aggregates two pairs. We reversed the order on the second pair. Credits are estimates for the entire short task, including cached input and follow-ups. The sample is too small for a general savings claim.
 
@@ -14,9 +39,9 @@ Each row aggregates two pairs. We reversed the order on the second pair. Credits
 
 All 12 final answers were correct. Each ran the test suite once with no extra command on the wrapped side. The two 100-case count comparisons ranged from 5.8% to 18.7% lower. Prompt caching was not controlled in the CLI. In a pilot quiet-mode control both sides returned the same 180 bytes and the estimate still differed by 15.9%. The smaller effects are hard to distinguish from ordinary variation.
 
-## What changed during testing
+### What changed during early testing
 
-[The recorded sample](results/codex.jsonl) contains 21 pairs across four stages. The stages are different experiments. Do not combine them into a single percentage.
+[The recorded sample](results/codex.jsonl) includes the first 21 pairs across four early stages. The stages are different experiments. Do not combine them into a single percentage.
 
 - **pilot** included 100 and 300 passing cases, a slow Vitest case, one intentional failure, quiet pytest, a test name lookup and CompactEcho's original 29 Vitest tests. The failure remained visible and the slow case was identified. A missing test name prompted another read and raised estimated cost 30.4%. The 29-test project averaged 7.8% higher estimated use, so the standalone runner now skips reductions below 2 KiB.
 - **group-name** added a label for shared parameterized names. Two more lookups still triggered extra commands.
@@ -47,9 +72,9 @@ To exercise the formatter locally, install pytest 8.4.2 in a virtual environment
 **Optional live benchmark.** These commands consume Codex usage. Review your plan and the rate assumptions first. Use a compatible signed-in Codex CLI, Node.js, npm dependencies from `npm ci`, Python with pytest on PATH, and a trusted checkout with unmodified tests. The sample used Codex CLI 0.180.0-alpha.5.1. The isolated tool API is experimental. A guard checks ordinary usage availability before each turn. It cannot enforce a monetary cap or account for concurrent work. Output files must be new.
 
 ```sh
-python3 bench/measure.py --live --cases pass100 pass300 detail --rounds 2 --output /tmp/ce-cli.jsonl
+python3 bench/measure.py --live --cases detail middle parameter --rounds 2 --require-lookup --output /tmp/ce-cli.jsonl
 python3 bench/report.py /tmp/ce-cli.jsonl
-python3 bench/isolated.py --live --output /tmp/ce-tools.jsonl
+python3 bench/isolated.py --live --focused --output /tmp/ce-tools.jsonl
 python3 bench/report.py /tmp/ce-tools.jsonl
 ```
 

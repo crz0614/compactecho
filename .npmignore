@@ -1,0 +1,9 @@
+node_modules
+dist
+screenshots
+*.html
+!index.html
+!src/web/lookup.html
+!dist-cli/lookup.html
+.DS_Store
+__pycache__/

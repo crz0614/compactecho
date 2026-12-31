@@ -52,7 +52,8 @@ it.each([
 it('retains non-test lines even between two folded groups', () => {
   const stdout = vitest.replace(passes[25], 'unique output\n'+passes[25])
   const out = JSON.parse(hook(change({stdout}))).hookSpecificOutput.updatedToolOutput.stdout
-  expect(out).toContain('PASS tests/one.test.ts (25)\nunique output\n  PASS tests/one.test.ts (35)')
+  expect(out).toContain('PASS tests/one.test.ts (25)\n  example 0 1ms')
+  expect(out).toContain('example 24 1ms\nunique output\n  PASS tests/one.test.ts (35)\n  example 25 1ms')
 })
 it('passes through diagnostic output, inconsistent totals, and incomplete runs', () => {
   for (const patch of [
@@ -80,7 +81,8 @@ it('keeps a 120ms outlier even with three 10s cases and preserves the 100ms boun
   const rows = timings.map((ms, i) => ' ✓ tests/speed.test.ts > case ' + i + ' ' + ms + 'ms')
   const log = [...rows, ' Test Files  1 passed (1)', ' Tests  100 passed (100)'].join('\n')
   const out = preview(log)
-  expect(out).toContain('  PASS tests/speed.test.ts (95)\n' + rows.slice(-5).join('\n'))
+  expect(out).toContain('  PASS tests/speed.test.ts (95)\n  case 0 10ms')
+  expect(out).toContain('case 94 10ms\n' + rows.slice(-5).join('\n'))
   expect(out).toContain('95 pass rows folded')
   expect(out).toContain('100 passed (100)')
   expect(preview(log.replaceAll(' 10ms', ' 101ms'))).toBeUndefined()
@@ -90,9 +92,9 @@ it('preserves the three slowest distinct subthreshold cases in their original or
   const ms = [2.1, 89, 16, 21.5]
   const log = ms.reduce((text, duration, i) => text.replace(passes[i], passes[i].replace('1ms', duration + 'ms')), vitest)
   const out = preview(log)
-  expect(out).toContain('57 pass rows folded')
+  expect(out).toContain('56 pass rows folded')
   expect(out).toContain('example 1 89ms\n ✓ tests/one.test.ts > example 2 16ms\n ✓ tests/one.test.ts > example 3 21.5ms')
-  expect(out).not.toContain('example 0 2.1ms')
+  expect(out).toContain('example 0 2.1ms')
 })
 
 it('retains the pytest duration table and handles repeated percentages in large runs', () => {
@@ -155,9 +157,36 @@ it('retains common parameterized names and never attributes mixed rows to one te
   expect(compact).toContain('PASS test_x.py (58) ::test_id')
   expect(compact).toContain(pyRows[0])
   expect(compact).toContain(pyRows[59])
-  expect(compact).not.toContain('test_id[3]')
+  expect(compact).toContain('::test_id[1] to ::test_id[58] (inclusive, step 1)')
   const mixed = pytest.replace('test_id[5]', 'test_other[5]')
   expect(preview(mixed)).not.toContain('PASS test_x.py (58) ::test_id')
   const nested = pytest.replaceAll('test_id[', 'TestCart::test_add[')
   expect(preview(nested)).toContain('::TestCart::test_add')
+})
+
+it('keeps literal parameter IDs and order whenever a decimal range is ambiguous', () => {
+  for (const id of ['[037]', '[92]', '[36]', '[37a]', '[x::a.py::b]', '[[nested]]', '[a > b]', '[货币:¥]', '[x PASSED y]']) {
+    const changed = pytest.replace('test_id[37]', 'test_id' + id)
+    const out = preview(changed)
+    expect(out).not.toContain('step 1')
+    expect(out).toContain('test_id[36]\n  test_id' + id + '\n  test_id[38]')
+  }
+})
+it('keeps every opaque pytest name and never merges across a file boundary', () => {
+  const titles = pyRows.map((_, i) => 'TestCart::test_case_' + (93 * i % 101))
+  const log = pyRows.map((line,i) => line.replace('test_id['+i+']', titles[i])
+    .replace('test_x.py', i < 30 ? 'test_x.py' : 'test_y.py'))
+  const out = preview([...log, '=== 60 passed in 0.21s ==='].join('\n'))
+  expect(out).toContain('PASS test_x.py (29)\n  '+titles.slice(1,30).join('\n  '))
+  expect(out).toContain('PASS test_y.py (29)\n  '+titles.slice(30,-1).join('\n  '))
+})
+it('keeps duplicate Vitest names with suite hierarchy, printed order, and timing', () => {
+  const log = vitest.replace('example 22 1ms', 'cart > token > reused 0.91ms')
+    .replace('example 23 1ms', 'cart > token > reused 0.25ms')
+  expect(preview(log)).toContain('cart > token > reused 0.91ms\n  cart > token > reused 0.25ms')
+})
+it('leaves selected or diagnostic runs intact in the hook', () => {
+  for (const command of ['pytest -k key', 'pytest -m smoke', 'pytest -v test_x.py::test_id',
+    'python3 -m pytest --durations=3', 'vitest -t cart', 'npm test -- --testNamePattern=cart', 'vitest --watch'])
+    expect(hook({...event,tool_input:{command}})).toBe('')
 })

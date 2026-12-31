@@ -6,16 +6,29 @@ Inspect which file reads come back after Claude Code compacts its context. Follo
 
 The built-in example is entirely synthetic. Across two compactions, **52,200 of 65,799 recovery bytes repeated (79.3%)**. The agent read `src/auth/session.ts` on Call +1 both times. A change to `src/api/routes.ts` kept that read out of the echo total.
 
+## Offline test lookup
+
+Open `dist-cli/lookup.html` from a local build or the **CompactEcho-lookup** artifact on a successful CI run. The file works independently. Drop a complete, all-passing pytest or Vitest verbose report (plain UTF-8, no color, up to 2 MiB). Search a literal, case-sensitive part of a name or parameter, or type `#50` for the 50th printed result. Click a result to reveal the original line. The built-in sample is synthetic. File contents stay in the current tab. Nothing is uploaded and no model or test runner is invoked.
+
 ## Reduce repetitive test output
+
+If you already have a verbose test report, search it directly. The command reads one file and prints matching original rows. It requires Node.js and no model subscription.
+
+```sh
+node plugins/compact-tests/run.mjs --find 'sku-049-' --log /path/to/stdout.log
+node plugins/compact-tests/run.mjs --at 50 --log /path/to/stdout.log
+```
 
 Run verbose tests through [Compact Tests](plugins/compact-tests/README.md) when an agent only needs the outcome. It keeps diagnostics and the original summary, then shows where to find the full private log. This optional command works without a global install or changes to your Codex settings.
 
 ```sh
 node plugins/compact-tests/run.mjs -- pytest -v --color=no
+node plugins/compact-tests/run.mjs --at 1 -- pytest -v --color=no
+node plugins/compact-tests/run.mjs --find 'sku-049-' -- pytest -v --color=no
 node plugins/compact-tests/run.mjs -- npm test -- --reporter=verbose --color=false
 ```
 
-The [paired Codex measurements](bench/README.md) cover successful tests, follow-up reads, errors and a no-op control. Benefits depended on the task. Use the original command when investigating individual tests. The earlier 79.3% demo above measures repeated file bytes only.
+The [paired Codex measurements](bench/README.md) cover successful tests, follow-up reads, errors and a no-op control. Benefits depended on the task. Use `--at` for a position or `--find` for a literal substring of a test ID. A miss returns the full output. The wrapper runs locally without a model or API key. The earlier 79.3% demo above measures repeated file bytes only.
 
 ## Run locally
 

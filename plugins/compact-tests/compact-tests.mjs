@@ -1,49 +1,37 @@
+import { diagnostics, maxBytes, parseReport } from './report.mjs'
 import { createHash, randomUUID } from 'node:crypto'
-import { lstatSync, mkdirSync, readdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 // Only direct invocations. Piping, chaining, comments and unusual flags opt out.
 const direct = /^(?:(?:npm|yarn|pnpm|bun) (?:run )?test|(?:npx |pnpm exec |\.\/node_modules\/\.bin\/)?vitest(?: run)?|(?:python3? -m )?pytest)(?: +[-a-zA-Z0-9_./:=]+)*$/
-const green = /^ +✓ ([^ >]+) > .+ (\d+(?:\.\d+)?)ms *$/
-const passed = /^(\S+\.py)::.+ PASSED +\[ *(\d{1,3})%\] *$/
-const diagnostics = /\b(?:warn|\w*warnings?|errors?|stderr|skip(?:ped)?|todo|fail(?:ed|ing|ures?)?|xfail(?:ed)?|xpass(?:ed)?|benchmarks?|deprecated|deprecation|traceback|timeouts?|flaky|retries|retry|reruns?|interrupted|cancell?ed|truncated|deselected|timed out|killed|sigkill|sigterm|exit(?: code)?[ :=]+[1-9]\d*)\b/i
-const maxBytes = 2 * 1024 * 1024
+// A selector already asks the runner for details. Do not buffer its output.
+// The -m in "python -m pytest" launches pytest rather than filtering it.
+export function needsDetails(argv) {
+  const start = argv[1] === '-m' && argv[2] === 'pytest' ? 3 : 1
+  return argv.slice(start).some(arg =>
+    arg.includes('::') || /^-[kmtw]/.test(arg) ||
+    /^--(?:testNamePattern|test-name-pattern|collect-only|co|watch|watchAll|list|lf|last-failed|failed|durations|durations-min|benchmark-only)(?:=|$)/.test(arg))
+}
 
-export function fold(log, path) {
-  if (typeof log !== 'string' || typeof path !== 'string' || !path || /[\r\n]/.test(path) || Buffer.byteLength(log) > maxBytes ||
-      /[\x1b\0\r⚠✗✘×❌]|警告|跳过|失败/.test(log)) return
-  const lines = log.split('\n')
-  if (lines.some(s => s.length > 4096)) return
-  const summaries = [...log.matchAll(/^ +Tests +([1-9]\d*) passed \(\1\) *$|^=+ +([1-9]\d*) passed in \d+(?:\.\d+)?s(?: \(\d+:\d\d:\d\d\))? +=+ *$/gm)]
-  if (summaries.length !== 1) return
-  const [summary] = summaries
-  const total = Number(summary[1] || summary[2])
-  const vitest = !!summary[1]
-  const rows = []
-  let files, finished = false
-  for (const [i, line] of lines.entries()) {
-    if (line === summary[0]) { finished = true; continue }
-    if (/^ +Test Files +/.test(line)) {
-      const match = /^ +Test Files +([1-9]\d*) passed \(\1\) *$/.exec(line)
-      if (!vitest || !match || files || finished) return
-      files = Number(match[1])
-      continue
-    }
-    const collected = /^(?:collecting \.\.\. )?collected (\d+) items?\b/.exec(line)
-    if (!vitest && collected && Number(collected[1]) !== total) return
-    const row = (vitest ? green : passed).exec(line)
-    if (!row) {
-      if (diagnostics.test(line) || /^ *(?:✓|Tests +\d)| PASSED +\[|^=+ +\d+ passed\b/.test(line)) return
-      continue
-    }
-    if (finished || files) return
-    if (!vitest && Number(row[2]) !== Math.floor(100 * (rows.length + 1) / total)) return
-    rows.push({ i, file: row[1], ms: vitest ? Number(row[2]) : 0 })
+// Show a range only if every ID is the next canonical decimal integer.
+// Anything else (gaps, leading zeroes, nested brackets) stays literal.
+function numericRun(nodes) {
+  const match = /^([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)\[(0|[1-9]\d{0,8})\]$/.exec(nodes[0])
+  if (!match || nodes.length < 4) return
+  const first = Number(match[2])
+  if (nodes.every((node, j) => node === match[1] + '[' + (first + j) + ']')) {
+    return ' ::' + nodes[0] + ' to ::' + nodes.at(-1) + ' (inclusive, step 1)'
   }
-  if (rows.length !== total || total < 10) return
-  if (files && files !== new Set(rows.map(r => r.file)).size) return
+}
+
+export function fold(log, path, query) {
+  if (typeof path !== 'string' || !path || /[\r\n]/.test(path)) return
+  const report = parseReport(log)
+  if (!report || (!query?.saved && report.rows.length < 10)) return
+  const { lines, rows, summary, vitest } = report
 
   // Keep the slowest three and every 100ms+ case in place. pytest -v
   // has no per-row timing; its separate --durations table stays intact.
@@ -51,40 +39,73 @@ export function fold(log, path) {
   // failure events"). Leave those lines visible as well.
   const foldable = new Map(rows.filter(r => !diagnostics.test(lines[r.i])).map(r => [r.i, r.file]))
   if (vitest) {
-    rows.sort((a, b) => b.ms - a.ms)
-    const fastest = rows.at(-1).ms
-    rows.forEach(({ i, ms }, rank) => {
+    const byTime = [...rows].sort((a, b) => b.ms - a.ms)
+    const fastest = byTime.at(-1).ms
+    byTime.forEach(({ i, ms }, rank) => {
       if (ms >= 100 || (rank < 3 && ms > fastest)) foldable.delete(i)
     })
   }
-  if (!vitest) {
+  if (!vitest && !query) {
     // Keep the real first and last nodes so their names, parameters and
     // progress are unambiguous, even when the middle spans many functions.
     foldable.delete(rows[0].i)
     foldable.delete(rows.at(-1).i)
   }
-  if (foldable.size < 10) return
+  if (!query?.saved && foldable.size < 10) return
+  // Filter only verified passing rows, never the command being executed.
+  // A missing selection, an ambiguous report or a small gain leaves stdout intact.
+  if (query) {
+    const matches = rows.filter(({ id }, index) =>
+      query.at ? index + 1 === query.at : id.includes(query.find))
+    if (query.saved) {
+      if (!matches.length) return ''
+      return matches.map(({ i }) => lines[i]).join('\n') + '\n' + summary
+    }
+    if (!matches.length) return
+    for (const { i } of matches) foldable.delete(i)
+    if (foldable.size < 10) return
+    const body = lines.filter((_, i) => !foldable.has(i)).join('\n')
+    const label = query.at ? 'Pass #' + query.at : matches.length + ' matching passes'
+    return body + '\n[CompactEcho] ' + label + ' shown verbatim. ' + foldable.size +
+      ' other passes omitted. Full test output: ' + path
+  }
   const result = []
   for (let i = 0; i < lines.length;) {
     const file = foldable.get(i)
     if (!file) { result.push(lines[i++]); continue }
     const start = i
     while (foldable.get(i) === file) i++
-    // Parameter lists can be huge. Preserve a shared test identity only if
-    // every folded node has that exact name. Omit parameters from the label.
-    let label = ''
-    if (!vitest) {
-      const prefix = file + '::'
-      const name = lines[start].slice(prefix.length).match(/^([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)\[/)?.[1]
-      if (name && name.length <= 160 &&
-          lines.slice(start, i).every(line => line.startsWith(prefix + name + '['))) {
-        label = ' ::' + name
+    // Strip only the repeated file prefix and validated pytest progress.
+    // Keep the full suite path, duplicate titles and Vitest timings in log order.
+    const group = lines.slice(start, i)
+    const nodes = group.map(line => vitest
+      ? line.slice(line.indexOf(' > ') + 3)
+      : line.slice(file.length + 2, line.lastIndexOf(' PASSED ')))
+    const range = vitest ? undefined : numericRun(nodes)
+    const header = '  PASS ' + file + ' (' + nodes.length + ')'
+    const block = range ? header + range : header + '\n  ' + nodes.join('\n  ')
+    if (Buffer.byteLength(block) < Buffer.byteLength(group.join('\n'))) result.push(block)
+    else {
+      for (let j = start; j < i; j++) {
+        result.push(lines[j])
+        foldable.delete(j)
       }
     }
-    result.push('  PASS ' + file + ' (' + (i - start) + ')' + label)
   }
+  if (foldable.size < 10) return
   const text = result.join('\n') + '\n[CompactEcho] ' + foldable.size + ' pass rows folded. Full test output: ' + path
   return Buffer.byteLength(text) + 512 < Buffer.byteLength(log) ? text : undefined
+}
+
+// Only remove a partial file that we created with exclusive access.
+export function saveLog(path, data) {
+  const fd = openSync(path, 'wx', 0o600)
+  try {
+    try { writeFileSync(fd, data) } finally { closeSync(fd) }
+  } catch (error) {
+    try { unlinkSync(path) } catch {}
+    throw error
+  }
 }
 
 function sessionDir(id) {
@@ -111,7 +132,7 @@ function handle(event) {
   }
   if (hook !== 'PostToolUse' || event.tool_name !== 'Bash' ||
       typeof input?.command !== 'string' || input.command.length > 2048 ||
-      !direct.test(input.command) || input.run_in_background || process.env.COMPACTECHO_FULL === '1' ||
+      !direct.test(input.command) || needsDetails(input.command.split(/ +/)) || input.run_in_background || process.env.COMPACTECHO_FULL === '1' ||
       typeof r?.stdout !== 'string' || r.stderr !== '' || r.interrupted !== false ||
       r.isImage || r.isError || r.error || r.signal || r.cancelled || r.canceled || r.timedOut || r.backgroundTaskId ||
       [r.exitCode, r.exit_code, r.returncode].some(code => code !== undefined && code !== 0) ||
@@ -121,7 +142,7 @@ function handle(event) {
   if (!stdout) return
   try { mkdirSync(dir, { mode: 0o700 }) } catch (e) { if (e.code !== 'EEXIST') throw e }
   if (!privateDir(dir)) return
-  writeFileSync(path, r.stdout, { mode: 0o600, flag: 'wx' })
+  saveLog(path, r.stdout)
   return { hookSpecificOutput: { hookEventName: hook, updatedToolOutput: { ...r, stdout } } }
 }
 

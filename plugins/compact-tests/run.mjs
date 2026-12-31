@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // An opt-in process wrapper for agents that read test output from a terminal.
+import { maxBytes as limit } from './report.mjs'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, writeFileSync, readdirSync, lstatSync, unlinkSync, rmdirSync } from 'node:fs'
+import { readFileSync, mkdtempSync, readdirSync, lstatSync, unlinkSync, rmdirSync } from 'node:fs'
 import { constants, tmpdir } from 'node:os'
 import { join, basename } from 'node:path'
-import { fold } from './compact-tests.mjs'
+import { fold, needsDetails, saveLog } from './compact-tests.mjs'
 
 const prefix = 'compactecho-run-'
-const limit = 2 * 1024 * 1024
 const ttl = 24 * 60 * 60 * 1000
 
 // Only remove expired logs from our own private directories. Never follow symlinks.
@@ -37,10 +37,12 @@ function compact(raw) {
   try {
     dir = mkdtempSync(join(tmpdir(), prefix))
     const file = join(dir, 'stdout.log')
-    const text = fold(log, file)
-    // A short log rarely repays the extra lookup when details are needed.
-    if (text && raw.length - Buffer.byteLength(text) - 1 >= 2048) {
-      writeFileSync(file, raw, { mode: 0o600, flag: 'wx' })
+    const text = fold(log, file, query)
+    // Mixed-name indexes could still trigger a second read in CLI trials.
+    // Default to the original unless the compact form fits in a third of it.
+    const bytes = text ? Buffer.byteLength(text) + 1 : raw.length
+    if (text && raw.length - bytes >= 2048 && (query || 3 * bytes <= raw.length)) {
+      saveLog(file, raw)
       return text + '\n'
     }
   } catch { /* Preserve the original output if a backup is not possible. */ }
@@ -49,9 +51,49 @@ function compact(raw) {
 }
 
 const args = process.argv.slice(2)
-if (args[0] === '--') args.shift()
+let query
+if (args[0] === '--at' || args[0] === '--find') {
+  const [option, value, separator] = args.splice(0, 3)
+  if (!['--', '--log'].includes(separator) || !value?.trim() || /[\r\n]/.test(value) ||
+      (option === '--at' && !/^[1-9]\d{0,8}$/.test(value))) {
+    console.error('Expected --at POSITIVE_INTEGER or --find LITERAL, then -- TEST_COMMAND or --log FILE.')
+    process.exit(2)
+  }
+  query = option === '--at' ? { at: Number(value) } : { find: value }
+  if (separator === '--log') {
+    // Read only. No subprocess, cleanup or new backup for a saved report.
+    try {
+      if (args.length !== 1) throw new Error('Expected exactly one saved report.')
+      const file = args[0]
+      const stat = lstatSync(file)
+      if (!stat.isFile() || stat.size > limit) throw new Error('Expected a regular log of at most 2 MiB.')
+      const log = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file))
+      const rows = fold(log, file, { ...query, saved: true })
+      if (rows === undefined) throw new Error('Unrecognized or incomplete test log. Inspect the original file.')
+      if (!rows) {
+        console.error('No matching passing test in this report.')
+        process.exitCode = 1
+      } else console.log(rows)
+    } catch (error) {
+      console.error(error.message)
+      process.exitCode = 2
+    }
+    // Flush stdout even when the match list exceeds a pipe buffer.
+    await new Promise(resolve => process.stdout.write('', resolve))
+    process.exit(process.exitCode ?? 0)
+  }
+} else if (args[0] === '--') args.shift()
 if (!args.length || ['--help', '-h'].includes(args[0])) {
-  console.log('Usage: compactecho-test -- pytest -v\n       compactecho-test -- npm test -- --reporter=verbose\nCOMPACTECHO_FULL=1 disables folding. Only run trusted local test commands.')
+  console.log(`Usage: compactecho-test [--find TEXT | --at N] -- TEST_COMMAND
+  compactecho-test -- pytest -v --color=no
+  compactecho-test --find cart -- pytest -v --color=no
+  compactecho-test --find cart --log /path/to/stdout.log
+  compactecho-test --at 1 -- npm test -- --reporter=verbose --color=false
+
+--find shows all literal matches in passing test IDs. --at uses 1-based
+report order. With -- the entire suite runs. Failed or unmatched runs pass through.
+With --log only the supplied file is read. A miss exits 1 and an invalid log exits 2.
+COMPACTECHO_FULL=1 disables folding. Only run trusted local test commands.`)
   process.exit(args.length ? 0 : 2)
 }
 const runner = basename(args[0])
@@ -64,7 +106,7 @@ if (!recognized) {
 }
 cleanup()
 const child = spawn(args[0], args.slice(1), { shell: false, stdio: ['inherit','pipe','pipe'] })
-let parts = [], size = 0, bypass = process.env.COMPACTECHO_FULL === '1'
+let parts = [], size = 0, bypass = process.env.COMPACTECHO_FULL === '1' || needsDetails(args)
 function pass() {
   if (bypass) return
   bypass = true
@@ -81,7 +123,8 @@ child.stdout.on('data', chunk => {
     }
   } else parts.push(chunk)
 })
-child.stderr.on('data', chunk => { pass(); process.stderr.write(chunk) })
+child.stderr.once('data', pass)
+child.stderr.pipe(process.stderr, { end: false })
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { pass(); child.kill(s) })
 child.on('error', error => {
   pass()

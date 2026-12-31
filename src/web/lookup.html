@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; connect-src 'none'">
+<title>CompactEcho · 离线测试查询</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#14231e;--sub:#52645f;--green:#007451;--line:#cfdad5;--paper:#f5f8f6;--mono:'SFMono-Regular',Consolas,monospace}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif}
+header{background:white;border-bottom:1px solid var(--line)}
+nav,main{width:min(1080px,92%);margin:auto}
+nav,.row,.brand,button,.search{display:flex;align-items:center;gap:10px}
+nav{min-height:66px;gap:24px}
+.brand{font-size:21px;letter-spacing:-.7px;font-weight:730;margin-right:auto;gap:5px}
+svg{flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.brand svg{color:var(--green);stroke-width:3.5}
+small,footer{font-size:13px;color:var(--sub)}
+button,input{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:white;border-radius:7px;padding:9px 15px;cursor:pointer;justify-content:center}
+button:hover:not(:disabled){background:#e4f5ed}
+button:disabled{color:#8d9c96;cursor:default}
+button:focus-visible,summary:focus-visible,.search:focus-within{outline:3px solid #2cab81;outline-offset:3px}
+#lang{font-size:13px;padding:6px 12px}
+main{padding:clamp(23px,4.4vw,60px) 0 40px}
+h1{margin:0;font-size:clamp(27px,3.5vw,40px);line-height:1.15;letter-spacing:-1.2px}
+.between{justify-content:space-between}
+#open{background:#006c4b;color:white;border-color:#006c4b;font-weight:580}
+#open:hover{background:#00573d}
+#guide{margin:12px 0 23px;color:var(--sub)}
+#alert{color:#952f20;background:#ffece5;padding:14px;margin-bottom:12px}
+#scope{border-radius:12px;background:#13352f;color:#f5fffa;padding:18px 24px 22px}
+#scope .row{font-size:14px;flex-wrap:wrap}
+#source{min-width:0;overflow-wrap:anywhere}
+#status{color:#92edc0;margin-left:auto;font:13px var(--mono)}
+canvas{display:block;width:100%;height:52px;margin:10px 0 17px}
+.search{height:53px;background:white;color:var(--ink);border-radius:7px;padding:0 14px}
+.search input{border:none;outline:none;width:100%;min-width:0;background:none;font:16px -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif}
+.search svg{color:var(--green)}
+#meta{margin:23px 0 10px;font-size:14px;flex-wrap:wrap}
+#meta b{font-weight:620}
+#reset{padding:3px 8px;font-size:13px;background:none;border:none;color:var(--green)}
+#list{background:white;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+details+details{border-top:1px solid #e0e8e4}
+summary{display:grid;align-items:center;grid-template-columns:42px 1fr auto;gap:16px;cursor:pointer;padding:13px 17px;font:14px/1.5 var(--mono);outline-offset:-2px}
+summary::-webkit-details-marker{display:none}
+summary:hover,details[open] summary{background:#e8f6ef}
+summary i{font:12px var(--mono);color:var(--sub)}
+summary span,pre{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+summary em{color:var(--green);font:13px var(--mono)}
+pre{padding:2px 17px 12px;color:var(--sub);font:13px/1.6 var(--mono);user-select:all}
+mark{background:#ffea91;color:var(--ink)}
+#list p{padding:18px;text-align:center}
+footer{margin-top:18px;flex-wrap:wrap}
+footer button{font-size:13px;padding:6px 13px}
+#drop{display:grid;place-items:center;position:fixed;inset:14px;background:#e1faf0f7;color:#00583e;border:2px dashed var(--green);border-radius:15px;pointer-events:none;font-size:24px}
+[hidden]{display:none!important}
+@media(max-width:620px){
+nav small{display:none}nav{min-height:56px}#scope{padding:15px 12px}#scope .row{font-size:12px}
+#status{font-size:11px}#guide{font-size:13px}#open{font-size:13px;padding:9px;gap:5px}
+summary{font-size:12px;gap:8px;grid-template-columns:25px 1fr auto;padding:12px 9px}
+summary i,summary em{font-size:11px}.search{padding:0 9px;gap:6px}.search input{font-size:14px}
+footer{justify-content:center!important}h1{font-size:25px}#meta{font-size:13px}canvas{height:40px}
+}
+</style>
+</head>
+<body>
+<header><nav>
+<div class="brand"><svg width="31" height="31" viewBox="0 0 34 34" aria-hidden="true"><path d="M28 7a14 14 0 1 0 0 20M24 11a8.3 8.3 0 1 0 0 12M19 16h-3v2h3"/></svg>CompactEcho</div>
+<small id="privacy"></small><button id="lang">English</button>
+</nav></header>
+<main>
+<div class="row between"><h1 id="title"></h1><button id="open"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8v-3h7l2 3h9v12H3V8h9"/></svg><span id="openText"></span></button></div>
+<input type="file" hidden id="file"><p id="guide"></p><div role="alert" hidden id="alert"></div>
+<section id="scope">
+<div class="row"><strong id="source"></strong><span id="status"></span></div>
+<canvas aria-hidden="true"></canvas>
+<label class="search"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" id="query" autocomplete="off" spellcheck="false"></label>
+</section>
+<div class="row between" id="meta"><b id="count" aria-live="polite"></b><button hidden id="reset"></button></div>
+<div id="list"></div>
+<footer class="row between"><span id="note"></span><div class="row"><button id="prev">←</button><span id="page"></span><button id="next">→</button></div></footer>
+</main>
+<div id="drop" hidden></div>
+<script>/* bundle */</script>
+</body>
+</html>

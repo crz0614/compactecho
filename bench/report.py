@@ -46,6 +46,15 @@ def read_pairs(path):
         raise ValueError("Expected complete off/on pairs")
     for key, pair in pairs.items():
         off, on = pair["off"], pair["on"]
+        if key[0] in ("lookup-cli", "lookup-tools"):
+            if not on.get("used_lookup") or off.get("used_lookup") or not on["folded"]:
+                raise ValueError(f"Selector did not run for {key}")
+            if on.get("log_followups") != 0 or on["commands"] > off["commands"]:
+                raise ValueError(f"Extra lookup for {key}")
+            if key[0] == "lookup-tools" and any(
+                row["tokens"]["cached_input_tokens"] for row in (on, off)
+            ):
+                raise ValueError(f"Unexpected cache hit for {key}")
         if key[0] in ("runner", "isolated") and on["commands"] > off["commands"]:
             raise ValueError(f"Unexpected follow-up in final sample for {key}")
         if on["folded"] and on["result_bytes"] >= off["result_bytes"]:
@@ -59,7 +68,13 @@ def main():
     path = parser.parse_args().path
     pairs = read_pairs(path)
     if path == DATA:
+        searches = {"detail": 2, "middle": 2, "parameter": 2}
         expected = {
+            "trial-auto": dict(searches, quiet=2),
+            "trial-hint": searches,
+            "trial-tools": dict(searches, pass100=1, pass300=1, quiet=2),
+            "lookup-cli": searches,
+            "lookup-tools": searches,
             "runner": {"pass100": 2, "pass300": 2, "detail": 2},
             "isolated": {"pass100": 1, "pass300": 1, "quiet": 1},
             "group-name": {"detail": 2},

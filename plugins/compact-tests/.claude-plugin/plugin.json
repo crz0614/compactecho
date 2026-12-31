@@ -1,6 +1,6 @@
 {
   "name": "compact-tests",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": { "name": "CompactEcho" },
   "network": { "hosts": [] },
   "description": "Fold long, verified passing test lists from Vitest and pytest. Keep diagnostics and a private path back to the full log."

@@ -1,6 +1,7 @@
 """Run the local wrapper against a synthetic pytest suite. No model required."""
 
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -9,7 +10,7 @@ import tempfile
 RUNNER = Path(__file__).resolve().parents[1] / "plugins/compact-tests/run.mjs"
 
 
-def run(folder, flag, fail=False):
+def run(folder, flag, fail=False, query=(), mixed=False):
     env = dict(
         os.environ,
         TMPDIR=str(folder),
@@ -21,7 +22,7 @@ def run(folder, flag, fail=False):
     )
     (folder / "test_cart.py").write_text(
         "import pytest\n"
-        "@pytest.mark.parametrize('sku', range(100))\n"
+        f"@pytest.mark.parametrize('sku', range(100), ids={['sku-%03d-amberbee' % i for i in range(100)] if mixed else None!r})\n"
         "def test_cart(sku):\n"
         f"    assert sku != {49 if fail else -1}\n"
     )
@@ -29,6 +30,7 @@ def run(folder, flag, fail=False):
         [
             "node",
             str(RUNNER),
+            *query,
             "--",
             sys.executable,
             "-m",
@@ -70,4 +72,48 @@ with tempfile.TemporaryDirectory(prefix="compactecho-smoke-") as temp:
     assert list(root.glob("compactecho-run-*/stdout.log")) == [backup]
     print(
         "- Quiet mode stayed compact. A deliberate failure preserved the assertion and exit status."
+    )
+    for query in [("--find", "test_cart[49]"), ("--at", "50")]:
+        match = run(root, "-v", query=query)
+        assert "test_cart[49] PASSED" in match and match.count(" PASSED ") == 1
+        assert "100 passed" in match and "[CompactEcho]" in match
+        saved = Path(match.split("Full test output: ")[1].strip())
+        assert saved.parent.parent.resolve() == root.resolve()
+        assert saved.read_text().count(" PASSED ") == 100
+        failed = run(root, "-v", fail=True, query=query)
+        assert "[CompactEcho]" not in failed and "assert 49 != 49" in failed
+    selected = run(root, "-v", query=("--find", "not present"))
+    assert "100 passed" in selected and selected.count(" PASSED ") == 100
+    print(
+        "- Literal and ordinal lookups returned the 50th ID. Failure and unmatched lookups retained the full log."
+    )
+
+    mixed = run(root, "-v", mixed=True)
+    assert "[CompactEcho]" not in mixed and mixed.count(" PASSED ") == 100
+    assert "test_cart[sku-049-amberbee] PASSED" in mixed
+    filtered = run(root, "-v", query=("--find", "sku-049-"), mixed=True)
+    assert "[CompactEcho]" in filtered and filtered.count(" PASSED ") == 1
+    assert "test_cart[sku-049-amberbee] PASSED" in filtered and "100 passed" in filtered
+    print(
+        "- The conservative default left a mixed-ID report intact. A focused lookup kept the exact ID."
+    )
+
+    # No executable is on PATH. Querying an existing file cannot rely on a new test run.
+
+    original = {log: log.read_bytes() for log in root.glob("compactecho-run-*/stdout.log")}
+    node = shutil.which("node")
+    assert node
+    for selector in [("--find", "test_cart[49]"), ("--at", "50"), ("--at", "100")]:
+        text = subprocess.check_output(
+            [node, str(RUNNER), *selector, "--log", str(backup)],
+            env={"PATH": "", "TMPDIR": str(root)},
+            cwd=root,
+            text=True,
+            timeout=10,
+        )
+        target = 99 if selector[-1] == "100" else 49
+        assert text.count(" PASSED ") == 1 and f"test_cart[{target}] PASSED" in text
+    assert original == {log: log.read_bytes() for log in root.glob("compactecho-run-*/stdout.log")}
+    print(
+        "- Offline queries returned the requested rows with no executables on PATH and no changes to saved logs."
     )

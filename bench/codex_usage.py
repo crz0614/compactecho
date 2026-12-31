@@ -40,7 +40,7 @@ class Codex:
         try:
             self.call(
                 "initialize",
-                clientInfo=dict(name="compactecho_eval", version="0.2.0"),
+                clientInfo=dict(name="compactecho_eval", version="0.3.0"),
                 capabilities=dict(experimentalApi=True),
             )
             self.send(method="initialized", params={})

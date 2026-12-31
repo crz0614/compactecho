@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import shlex
 import shutil
 import subprocess
@@ -18,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins/compact-tests"
 MODEL = "gpt-6.2-sol"
 # Each block tests a different case. Alternate order within each repeated case.
-CASES = [
+DEFAULT_CASES = [
     ("pass100", 100),
     ("pass300", 300),
     ("slow", 80),
@@ -27,9 +26,14 @@ CASES = [
     ("detail", 100),
     ("project", 29),
 ]
+# Require explicit selection for extra metered lookups.
+CASES = DEFAULT_CASES + [
+    ("middle", 100),
+    ("parameter", 100),
+]
 
 
-def fixture(d, name, count, enabled, nonce):
+def fixture(d, name, count, enabled, nonce, offer_lookup=False):
     exe = shutil.which("node")
     runner = shutil.which("pytest")
     if not exe or not runner:
@@ -71,6 +75,25 @@ for (let i=0; i<80; i++) {
 }
 """
         )
+    elif name in ("middle", "parameter"):
+        # Both arms get the same opaque labels. The prefix alone cannot reveal the answer.
+        suffixes = [
+            hashlib.sha256(f"{name}/{nonce}/{i}".encode()).hexdigest()[:8] for i in range(count)
+        ]
+        if name == "middle":
+            labels = [f"test_order_{i:03d}_{suffix}" for i, suffix in enumerate(suffixes)]
+            source = "".join(
+                f"def {label}():\n    assert {i} * 2 == {i + i}\n\n"
+                for i, label in enumerate(labels)
+            )
+        else:
+            labels = [f"sku-{i:03d}-{suffix}" for i, suffix in enumerate(suffixes)]
+            source = (
+                "import pytest\n"
+                f"@pytest.mark.parametrize('sku', range({count}), ids={labels!r})\n"
+                "def test_order(sku):\n    assert sku * 2 == sku + sku\n"
+            )
+        (d / "test_cart.py").write_text(source)
     else:
         stmt = "assert sku != 49" if name == "failure" else "assert sku*19 + sku*11 == sku*30"
         (d / "test_cart.py").write_text(
@@ -80,18 +103,31 @@ def test_cart_{nonce}(sku):
     {stmt}
 """
         )
+    launch = shlex.join(commands)
     if enabled:
-        commands = [exe, str(PLUGIN / "run.mjs"), "--"] + commands
+        # The agent must choose the lookup and its argument from the question.
+        # No answer key or selected row number is injected by the fixture.
+        wrapper = shlex.join([exe, str(PLUGIN / "run.mjs")])
+        launch = wrapper + (' "$@"' if offer_lookup else "") + " -- " + launch
     suite = d / "suite"
     suite.write_text(
-        '#!/bin/sh\nexport NO_COLOR=1 PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 TMPDIR="$PWD"\nexec '
-        + shlex.join(commands)
+        "#!/bin/sh\necho run >> .suite-runs || exit 125\n"
+        'export NO_COLOR=1 PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 TMPDIR="$PWD"\nexec '
+        + launch
         + "\n"
     )
     suite.chmod(0o700)
     if name == "detail":
         question = "Return only the full pytest function name of the first passing test, without the path or parameters. If needed, read only the full test log referenced in the output."
         expected = "test_cart_" + nonce
+    elif name in ("middle", "parameter"):
+        question = (
+            "Return only the full passing pytest function name starting with test_order_049_, without the path."
+            if name == "middle"
+            else "Return only the full pytest parameter ID starting with sku-049-, without brackets."
+        )
+        question += " If needed, read only the full test log referenced in the output."
+        expected = labels[49]
     elif name == "slow":
         question = "Return only the number of passing tests and the sku number of the slowest test (two integers separated by one space)."
         expected = "80 37"
@@ -104,6 +140,14 @@ def test_cart_{nonce}(sku):
         "Run ./suite exactly once in this directory. Do not edit or inspect project files. "
         + question
     )
+    if enabled and offer_lookup == "required":
+        prompt = (
+            "Run ./suite once with exactly one selector, either --at N (1-based pass) "
+            "or --find TEXT (literal test ID substring). Do not edit or inspect project files. "
+            + question
+        )
+    elif enabled and offer_lookup:
+        prompt += " For a lookup use ./suite --at N (1-based pass) or ./suite --find TEXT (literal substring of the test ID)."
     return prompt, expected
 
 
@@ -150,8 +194,12 @@ def run(d, prompt, expected, name, enabled):
     messages = [e["text"] for e in done if e.get("type") == "agent_message"]
     cmds = [e for e in done if e.get("type") == "command_execution"]
     test = [e for e in cmds if "./suite" in e.get("command", "")]
-    if not messages or not test:
-        raise RuntimeError("No test command or answer")
+    # Count invocations inside the script, including repeated runs in one shell command.
+    marker = d / ".suite-runs"
+    runs = len(marker.read_text().splitlines()) if marker.exists() else 0
+    if not messages or len(test) != 1 or runs != 1:
+        raise RuntimeError("Expected one actual suite run and an answer")
+    followups = cmds[cmds.index(test[0]) + 1 :]
     out = test[0]["aggregated_output"]
     hit = "[CompactEcho]" in out
     logs = list(d.glob("compactecho-run-*/stdout.log"))
@@ -169,7 +217,12 @@ def run(d, prompt, expected, name, enabled):
         folded=hit,
         backup=backup,
         commands=len(cmds),
-        runs=len(test),
+        runs=runs,
+        used_lookup=any(flag in test[0].get("command", "") for flag in ("--at ", "--find ")),
+        log_followups=sum(
+            "stdout.log" in e.get("command", "") or "compactecho-run-" in e.get("command", "")
+            for e in followups
+        ),
         result_bytes=len(out.encode()),
         diagnostic_ok="assert 49 != 49" in out if name == "failure" else None,
         tokens=tok,
@@ -192,9 +245,24 @@ def main():
         help="Resume a two-round comparison with reversed order",
     )
     ap.add_argument(
-        "--cases", nargs="+", choices=[n for n, _ in CASES], default=[n for n, _ in CASES]
+        "--cases", nargs="+", choices=[n for n, _ in CASES], default=[n for n, _ in DEFAULT_CASES]
+    )
+    query = ap.add_mutually_exclusive_group()
+    query.add_argument(
+        "--require-lookup",
+        dest="offer_lookup",
+        action="store_const",
+        const="required",
+        help="Require the agent to choose a selector for the wrapped test run",
+    )
+    query.add_argument(
+        "--offer-lookup",
+        action="store_true",
+        help="Tell the wrapped agent about the optional query flags and let it choose",
     )
     opt = ap.parse_args()
+    if opt.offer_lookup and not set(opt.cases) <= {"detail", "middle", "parameter"}:
+        ap.error("Lookup mode requires one or more of --cases detail middle parameter")
     if not opt.live:
         ap.error("Real usage requires --live")
     if opt.start_round + opt.rounds > 3:
@@ -214,7 +282,7 @@ def main():
                         raise RuntimeError("Usage guard reached")
                     with tempfile.TemporaryDirectory(prefix="ce-pair-") as folder:
                         d = Path(folder)
-                        prompt, expected = fixture(d, name, n, enabled, nonce)
+                        prompt, expected = fixture(d, name, n, enabled, nonce, opt.offer_lookup)
                         row = run(d, prompt, expected, name, enabled)
                         row.update(scenario=name, round=i + 1)
                         print(json.dumps(row), file=f, flush=True)
